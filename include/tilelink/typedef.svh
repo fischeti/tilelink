@@ -1,6 +1,6 @@
 `define TL_TYPEDEF_CHAN_A_T(prefix, cfg) \
   typedef struct packed { \
-    tl_pkg::a_code_t  opcode; \
+    tl_pkg::a_opcode_e opcode; \
     logic [2:0] param; \
     logic [cfg.SizeWidth-1:0] size; \
     logic [cfg.MstWidth-1:0] source; \
@@ -12,7 +12,7 @@
 
 `define TL_TYPEDEF_CHAN_D_T(prefix, cfg) \
   typedef struct packed { \
-    tl_pkg::a_code_t  opcode; \
+    tl_pkg::d_opcode_e opcode; \
     logic [1:0] param; \
     logic [cfg.SizeWidth-1:0] size; \
     logic [cfg.MstWidth-1:0] source; \

@@ -13,7 +13,21 @@ package tl_pkg;
     int unsigned SlvWidth;
   } tl_cfg_t;
 
-  /// Operation code. Identifies the type of message carried by the channel.
-  typedef logic [2:0] a_code_t;
+  /// Opcode for channel A, currently limited to TL-UL and TL-UH.
+  typedef enum logic [2:0] {
+    PutFullData    = 3'd0,
+    PutPartialData = 3'd1,
+    ArithmeticData = 3'd2,
+    Get            = 3'd4,
+    LogicalData    = 3'd3,
+    Intent         = 3'd5
+  } a_opcode_e;
+
+  /// Opcode for channel D, currently limited to TL-UL and TL-UH.
+  typedef enum logic [2:0] {
+    AccessAck      = 3'd0,
+    AccessAckData  = 3'd1,
+    HintAck        = 3'd2
+  } d_opcode_e;
 
 endpackage
