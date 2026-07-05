@@ -1,0 +1,196 @@
+# TileLink Verification Plan
+
+Status: **draft / agreed direction** (2026-07-05). This document captures *how* we verify the
+TileLink IP, decided before the RTL modules are written so the infrastructure is ready when needed.
+
+## 1. Scope & conformance levels
+
+TileLink defines three nested conformance levels: **TL-UL** ⊂ **TL-UH** ⊂ **TL-C**. The current
+opcode set in [`tl_pkg`](../src/tl_pkg.sv) (`Get`, `PutFullData`, `PutPartialData`, `ArithmeticData`,
+`LogicalData`, `Intent` on A; `AccessAck`, `AccessAckData`, `HintAck` on D) targets **TL-UL and
+TL-UH**. TL-C (cache-coherent B/C/E channels) is out of scope for now.
+
+The verification infrastructure must be **parameterized by conformance level** so a given DUT is
+checked against exactly the subset it claims (e.g. TL-UL forbids bursts and restricts `a_size`).
+
+## 2. Guiding principles
+
+- **Struct-first RTL.** Every synthesizable module uses `req_t`/`rsp_t` struct ports (see
+  [`typedef.svh`](../include/tilelink/typedef.svh)). Interfaces never appear in synthesizable RTL.
+- **Verilator-native DV.** The only simulator available locally is **Verilator 5.050**; there is no
+  commercial sim, no `iverilog`, no `yosys`/`sby`. We push Verilator as far as it goes and stay
+  inside its supported SV subset. A **testbench-only** interface is acceptable in the DV layer if it
+  simplifies the drivers; RTL stays struct-based, bridged with assign macros.
+- **Reusable, portable SV drivers.** Native SystemVerilog (no cocotb, no UVM) so the DV components
+  are reusable across projects and other simulators. We prefer features that work *everywhere*
+  (hand-rolled `$urandom` randomization) over tool-fragile ones (`rand`+constraints, virtual
+  interfaces, `std::mailbox`).
+- **Assertions before stimulus.** Protocol-compliance checks are the first and highest-value
+  deliverable; they pay off the moment the first module exists.
+- **Formal deferred.** No formal tools are installed; properties are written formal-ready so a
+  SymbiYosys/Jasper layer is cheap to add later.
+
+## 3. The two-axis reframe
+
+"Interfaces vs UVM" is really two independent choices:
+
+- **Axis A — signal representation at the boundary:** struct ports vs SV interface.
+- **Axis B — stimulus & checking methodology:** class-based DV vs UVM vs cocotb vs formal.
+
+Interfaces are *not* required for random drivers or even UVM. They are needed for exactly one reason:
+a SystemVerilog `class` cannot reference module signals across the class/module boundary without a
+`virtual interface` handle. That single dependency is what Axis A and Axis B get entangled by. We
+break the entanglement by keeping RTL struct-ported and confining any interface to the testbench.
+
+## 4. Architecture (layered)
+
+```
+                         ┌───────────────────────────────────────────┐
+   RTL (synthesizable)   │  tl_xbar / tl_adapter / ...  STRUCT PORTS  │
+   struct-ported         │        req_t a, valid;  rsp_t d, ...       │
+                         └────────────┬─────────────────┬────────────┘
+                                      │ bind            │ `TL_ASSIGN_*` (only if a
+                    ┌─────────────────▼──────┐   ┌───────▼──────────┐  DV interface is used)
+   Layer 0 (FOSS)   │ tl_assert  (struct BFM │   │  DV connection   │  Layer 1
+   Verilator-OK     │ bind checker: SVA +    │   │  (struct BFM     │  (Verilator-subset SV)
+   protocol SVA     │ in-flight source table)│   │   module OR      │
+                    └────────────────────────┘   │   TB-only intf)  │
+                                      ▲           └───────┬──────────┘
+   Layer 2 (deferred)┌───────────────┘          ┌────────▼────────────────────┐
+   formal: reuse the │  SymbiYosys / Jasper      │ tl_test: driver, rand_master│
+   same SVA          │  (great for TL-UL)        │ rand_slave, monitor,        │
+                     └───────────────────────────┤ scoreboard, tl_sim_mem      │
+                                                 └─────────────────────────────┘
+```
+
+### Layer 0 — Protocol assertions (`tl_assert`, do first)
+
+A standalone module with **struct ports** containing the SVA, `bind`-ed onto DUTs. Not embedded in an
+interface (decouples checking from the interface we dislike; works on any struct-ported DUT and in
+formal). Carefully-written concurrent SVA runs in Verilator with `--assert`. Anything Verilator
+cannot handle is guarded with `` `ifndef VERILATOR ``.
+
+**Property catalog (TL-UL / TL-UH):**
+
+*Handshake / stability (per channel A and D):*
+- While `valid && !ready`: every payload field is `$stable`, and `valid` stays asserted
+  (TileLink forbids retracting `valid`).
+
+*A-channel legality:*
+- `a_opcode` is legal for the configured level; for **TL-UL**, `a_size <= $clog2(DataWidth)`
+  (single beat, no bursts).
+- `a_address` aligned to `2**a_size`.
+- `a_mask` contiguous and naturally aligned to `a_size`; `PutFullData` mask covers exactly the active
+  lanes (full); `PutPartialData` may be any subset within them.
+- `a_corrupt` only on data-bearing opcodes (`PutFullData`/`PutPartialData`/`ArithmeticData`/`LogicalData`).
+- **Unique in-flight source:** an `a_source` with a response outstanding must not be reused
+  (needs a small in-flight table — procedural code in the bind module, Verilator-friendly).
+
+*D-channel & request/response correspondence (uses the in-flight table):*
+- `d_opcode` matches the request: `Get`→`AccessAckData`, `Put*`→`AccessAck`,
+  `Arithmetic/LogicalData`→`AccessAckData`, `Intent`→`HintAck`.
+- `d_size == a_size` and `d_source == a_source` of the matching request.
+- No `d_valid` without a matching outstanding request.
+- `d_denied` ⇒ for `AccessAckData`, `d_corrupt` must be 1.
+
+*Reset:* `a_valid`/`d_valid` low during and immediately after reset.
+
+The stability/handshake/alignment properties are pure SVA (also formal-ready). The correspondence
+properties need the procedural in-flight tracker; keep the two separable.
+
+### Layer 1 — DV package `tl_test` (Verilator-subset SV)
+
+- **Transactions** (`tl_a_beat`, `tl_d_beat`): plain data classes (no `rand`, no signal handles).
+- **Randomization:** constrained `randomize()` is usable (Phase 0 confirmed it in 5.050). Prefer it
+  for readability, but keep any legality that needs *complex* constraints hand-rolled with
+  `$urandom_range` + rejection loops — that subset is portable to every simulator and older Verilator.
+- **Pin wiggling:** Phase 0 confirmed **both** idioms run in Verilator 5.050 — a struct-ported
+  `tl_driver` **module** (max portability, no interfaces) *and* a TB-only interface + `virtual`-
+  interface class driver (max reuse of the AXI idiom). Recommendation: adopt the AXI-style TB-only
+  interface + class driver for reuse, keeping RTL struct-based and bridged via `assign.svh`; fall
+  back to the module BFM only if a consuming project is stuck on pre-5.x Verilator.
+- **Monitor / scoreboard:** classes fed via `std::mailbox` (confirmed working) or plain queues
+  (`[$]`) + `event`/`wait` — either is fine in 5.050.
+- **Golden model:** `tl_sim_mem` behavioral memory slave + a `tl_scoreboard` that predicts responses.
+
+### Layer 2 — Formal (deferred)
+
+TL-UL is small and stateless enough that bounded model checking would exhaustively prove the Layer-0
+pure-SVA subset. Deferred only because no formal tool is installed; the properties are written to be
+reused verbatim.
+
+## 5. Verilator 5.050 capability — measured (Phase 0 spike)
+
+The `test/spike/` probes were run against the installed **Verilator 5.050**. Result: it supports the
+**full class-based DV idiom**, contradicting the older "Verilator can't do UVM-style DV" assumption.
+
+| Probe | Feature | Result |
+|---|---|---|
+| 1 | struct-ported BFM module + hierarchical task calls + `logic [Cfg.Field-1:0]` widths | ✅ |
+| 2 | hand-rolled `$urandom_range` + rejection loop | ✅ |
+| 3 | dynamic queue `[$]` + `event` + `fork/join` | ✅ |
+| 4 | concurrent SVA (`$stable`, `\|=>`) — deliberate violation **fired** | ✅ |
+| 5 | `class` + `virtual interface` driver | ✅ |
+| 6 | constrained `randomize()` (`rand` + `constraint inside/==`) | ✅ (real solver: `verilated_random`) |
+| 7 | `std::mailbox` | ✅ |
+
+**Required flags:** `--binary --timing --assert`.
+
+**Caveats:** (a) needs Verilator ≥5.x with `--timing` — older / `--no-timing` flows won't run the
+class DV; (b) constrained `randomize()` was only exercised with simple `inside`/equality — complex
+constraints (`dist`, `solve..before`, `foreach` implications) are unverified and may need
+hand-rolling; (c) covergroups remain unsupported → functional coverage stays a commercial-sim tier
+behind `` `ifndef VERILATOR ``; never let the Verilator tier depend on it.
+
+**Implication:** we are no longer forced off virtual interfaces / constraints for Verilator's sake.
+The only remaining reason to stay conservative is portability to *older* Verilator or other vendor
+tools. Reproduce with `./test/spike/run.sh`.
+
+## 6. Verification topics checklist
+
+1. Conformance-level scoping (parameterize checker + random master).
+2. Reference model / golden memory (`tl_sim_mem`) + scoreboard.
+3. Functional coverage (commercial-sim tier only).
+4. Directed corner cases: `denied`, `corrupt`, partial masks, min/max size, unaligned-but-legal,
+   source-ID exhaustion, zero-wait vs max-wait ready.
+5. Formal property checking (deferred).
+6. X-propagation / reset checking.
+7. Interop / equivalence (`tl_chan_compare`; round-trip vs the AXI library).
+8. CI tiering: Verilator lint + assert + regression every push; heavier random/coverage nightly.
+9. Lint: `verible-verilog-lint` + `verilator --lint-only`.
+
+## 7. Proposed repo structure
+
+```
+include/tilelink/
+  typedef.svh          # exists — FIX: `##` token-paste must become `` (double backtick); Verilator rejects `##`
+  assign.svh           # NEW (DV interface adopted): struct<->DV macros
+src/
+  tl_pkg.sv            # exists
+  tl_intf.sv           # exists; DV interface would live here, TB-only
+  tl_assert.sv         # NEW: Layer 0 bind checker
+test/
+  tl_test.sv           # NEW: DV package (beats, driver, rand master/slave, monitor, scoreboard)
+  tl_sim_mem.sv        # NEW: golden memory slave
+  tb_tl_*.sv           # testbenches
+  spike/               # Phase 0 throwaway Verilator capability probes
+formal/                # deferred
+```
+
+## 8. Phasing
+
+- **Phase 0 — Verilator capability spike** (`test/spike/`). ✅ **DONE** — Verilator 5.050 supports
+  the full class-based DV idiom (see §5). Driver architecture: AXI-style TB-only interface + class
+  driver, RTL struct-based.
+- **Phase 1 — `tl_assert` bind checker** + a Verilator smoke TB. Unblocks RTL immediately.
+- **Phase 2 — `tl_driver` (or DV interface) + data-class beats + manual randomization + directed TB.**
+- **Phase 3 — monitor + scoreboard + `tl_sim_mem`; pseudo-random regression via `$urandom` seed sweep.**
+- **Phase 4 — CI tiering, interop/`tl_chan_compare`.** Formal + coverage picked up here or later.
+
+## 9. Reference material
+
+- PULP `axi_test.sv` — class-based drivers/monitor/scoreboard idiom (re-architected here off virtual
+  interfaces and constraints).
+- PULP `axi_chan_compare.sv` — struct-based equivalence checker (template for `tl_chan_compare`).
+- OpenTitan `tlul_pkg` / `tlul_assert.sv` — TL-UL SVA and agent, closely matching our opcode set.
+- TileLink spec 1.8.x — conformance levels, mask/alignment/opcode-correspondence rules.
