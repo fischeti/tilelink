@@ -72,9 +72,14 @@ cannot handle is guarded with `` `ifndef VERILATOR ``.
 
 **Property catalog (TL-UL / TL-UH):**
 
-*Handshake / stability (per channel A and D):*
-- While `valid && !ready`: every payload field is `$stable`, and `valid` stays asserted
-  (TileLink forbids retracting `valid`).
+*Handshake (per channel A and D) — NOTE, this is where TileLink differs from AXI:*
+- TileLink does **not** require valid/payload stability for single beats. Per spec 1.9.3 §4.1 a
+  sender may deassert `valid` before a handshake and may change the control/data of an *unaccepted*
+  beat. So there is **no** AXI-style "hold stable until ready" assertion (an early draft of the
+  checker had one — it was wrong and has been removed).
+- The only stability rule is that the control signals of a **burst in progress** (first beat
+  accepted, last not yet) stay constant until the burst completes — implemented as
+  `a_burst_const` / `d_burst_const` on top of per-channel multi-beat tracking.
 
 *A-channel legality:*
 - `a_opcode` is legal for the configured level; for **TL-UL**, `a_size <= $clog2(DataWidth)`
@@ -92,6 +97,16 @@ cannot handle is guarded with `` `ifndef VERILATOR ``.
 - `d_size == a_size` and `d_source == a_source` of the matching request.
 - No `d_valid` without a matching outstanding request.
 - `d_denied` ⇒ for `AccessAckData`, `d_corrupt` must be 1.
+
+*Request/response ordering (spec §4.2 handshaking rules):*
+- **Response not before request (`d_resp_not_before_req`).** A response's *first beat* may be
+  **valid** no earlier than the first beat of its request — legal only concurrently (same source,
+  same cycle) or after the request was accepted (outstanding). Checked at *valid*-level, so it fires
+  even when `d_ready` is low, which the handshake-level `resp_has_req` does not see.
+- **Same-cycle ready rule** (response may not be accepted while its own request is rejected) is
+  already enforced by `resp_has_req`: the concurrent-request term requires `a_ready`.
+- **No burst-beat interleaving** — already implied by `a_burst_const`/`d_burst_const` (control fields,
+  incl. source, constant through a burst) plus unique-in-flight-source.
 
 *Reset:* `a_valid`/`d_valid` low during and immediately after reset.
 
@@ -140,7 +155,11 @@ The `test/spike/` probes were run against the installed **Verilator 5.050**. Res
 class DV; (b) constrained `randomize()` was only exercised with simple `inside`/equality — complex
 constraints (`dist`, `solve..before`, `foreach` implications) are unverified and may need
 hand-rolling; (c) covergroups remain unsupported → functional coverage stays a commercial-sim tier
-behind `` `ifndef VERILATOR ``; never let the Verilator tier depend on it.
+behind `` `ifndef VERILATOR ``; never let the Verilator tier depend on it; (d) `bind`
+parameter/type expressions resolve in the **target module's** scope in Verilator — source a bound
+checker's `cfg`/types from a package shared with the DUT, not from TB locals (a direct instantiation
+works for a self-contained TB); (e) a comment beginning with the word "Verilator" is parsed as a lint
+pragma — don't start comments with it.
 
 **Implication:** we are no longer forced off virtual interfaces / constraints for Verilator's sake.
 The only remaining reason to stay conservative is portability to *older* Verilator or other vendor
@@ -174,6 +193,7 @@ test/                  # reusable verification IP (Bender target: simulation)
   tl_sim_mem.sv        # NEW: golden memory slave
 tb/                    # local testbenches (Bender target: test)
   tb_tl_*.sv           # testbenches
+  run_tl_assert.sh     # Verilator smoke runner
   spike/               # Phase 0 throwaway Verilator capability probes (git-ignored)
 formal/                # deferred
 ```
@@ -183,7 +203,16 @@ formal/                # deferred
 - **Phase 0 — Verilator capability spike** (`tb/spike/`). ✅ **DONE** — Verilator 5.050 supports
   the full class-based DV idiom (see §5). Driver architecture: AXI-style TB-only interface + class
   driver, RTL struct-based.
-- **Phase 1 — `tl_assert` bind checker** + a Verilator smoke TB. Unblocks RTL immediately.
+- **Phase 1 — `tl_assert` checker** + Verilator smoke TB. ✅ **DONE** — `test/tl_assert.sv`
+  (opcode/size/alignment/mask/corrupt/denied SVA + in-flight-source tracker that allows concurrent
+  responses), `tb/tb_tl_assert.sv`, `tb/run_tl_assert.sh`. Protocol helpers (`tl_num_beats`, …) +
+  `tl_level_e` added to `tl_pkg`. Corrected against spec §4.1 (no single-beat stability rule).
+  **Burst support added:** per-channel multi-beat tracking, `a_burst_const`/`d_burst_const`
+  control-constancy, and burst-aware request/response correspondence (Put burst → `AccessAck`; wide
+  `Get` → `AccessAckData` burst). **§4.2 ordering added:** valid-level "response not before request"
+  (`d_resp_not_before_req`). TB exercises 2- and 4-beat bursts; negative runs cover misalignment, a
+  mid-burst control change, source reuse, and a response with no request (`+NEGRESPNOREQ`). Remaining:
+  broaden per-property negative tests; functional coverage.
 - **Phase 2 — `tl_driver` (or DV interface) + data-class beats + manual randomization + directed TB.**
 - **Phase 3 — monitor + scoreboard + `tl_sim_mem`; pseudo-random regression via `$urandom` seed sweep.**
 - **Phase 4 — CI tiering, interop/`tl_chan_compare`.** Formal + coverage picked up here or later.
