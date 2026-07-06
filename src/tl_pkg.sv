@@ -30,4 +30,52 @@ package tl_pkg;
     HintAck        = 3'd2
   } d_opcode_e;
 
+  /// TileLink conformance level.
+  typedef enum int unsigned {
+    TL_UL,  // Uncached Lightweight (single beat)
+    TL_UH,  // Uncached Heavyweight (bursts, atomics, hints)
+    TL_C    // Cached (coherence; out of scope for now)
+  } tl_level_e;
+
+  /// True if the A-channel opcode carries a data payload.
+  function automatic logic a_opcode_has_data(a_opcode_e op);
+    return (op == PutFullData) || (op == PutPartialData) ||
+           (op == ArithmeticData) || (op == LogicalData);
+  endfunction
+
+  /// True if the D-channel opcode carries a data payload.
+  function automatic logic d_opcode_has_data(d_opcode_e op);
+    return (op == AccessAckData);
+  endfunction
+
+  /// The D-channel opcode that must answer a given A-channel request opcode.
+  function automatic d_opcode_e a_to_d_opcode(a_opcode_e op);
+    case (op)
+      Get, ArithmeticData, LogicalData: return AccessAckData;
+      PutFullData, PutPartialData:      return AccessAck;
+      Intent:                           return HintAck;
+      default:                          return AccessAck;
+    endcase
+  endfunction
+
+  /// True if an A-channel opcode is legal at the given conformance level.
+  function automatic logic a_opcode_legal(a_opcode_e op, tl_level_e level);
+    case (op)
+      Get, PutFullData, PutPartialData:    return 1'b1;              // TL-UL and up
+      ArithmeticData, LogicalData, Intent: return (level != TL_UL);  // TL-UH and up
+      default:                             return 1'b0;              // illegal encoding
+    endcase
+  endfunction
+
+  /// Number of beats a message occupies on a `bus_bytes`-wide data bus. Data-less messages are a
+  /// single beat regardless of size; a data-bearing message wider than the bus is split into beats.
+  function automatic int unsigned tl_num_beats(input logic        has_data,
+                                               input int unsigned size,       // log2(bytes)
+                                               input int unsigned bus_bytes);
+    int unsigned bytes;
+    if (!has_data) return 1;
+    bytes = 1 << size;
+    return (bytes <= bus_bytes) ? 1 : (bytes / bus_bytes);
+  endfunction
+
 endpackage
