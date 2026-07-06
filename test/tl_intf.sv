@@ -1,5 +1,5 @@
 interface TileLink #(
-  parameter tl_pkg::tl_cfg_t cfg = '0
+  parameter tl_pkg::tl_cfg_t cfg = tl_pkg::TlDefaultCfg
 );
 
   tl_pkg::a_opcode_e a_opcode;

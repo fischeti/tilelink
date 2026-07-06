@@ -13,6 +13,17 @@ package tl_pkg;
     int unsigned SlvWidth;
   } tl_cfg_t;
 
+  /// A non-degenerate default config. It exists only so that parameterized modules elaborate to
+  /// well-defined types when analyzed standalone (e.g. by a language server) — every real instance
+  /// overrides `cfg` from the top.
+  localparam tl_cfg_t TlDefaultCfg = '{
+    DataWidth: 4,    // 4-byte (32-bit) data bus
+    AddrWidth: 32,
+    SizeWidth: 3,
+    MstWidth:  1,
+    SlvWidth:  1
+  };
+
   /// Opcode for channel A, currently limited to TL-UL and TL-UH.
   typedef enum logic [2:0] {
     PutFullData    = 3'd0,
