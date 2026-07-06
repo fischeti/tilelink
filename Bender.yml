@@ -11,8 +11,20 @@ export_include_dirs:
   - include
 
 sources:
-  include_dirs:
-    - include
-  files:
-    - src/tl_pkg.sv
-    - src/tl_intf.sv
+  # Synthesizable RTL.
+  - target: rtl
+    files:
+      - rtl/tl_pkg.sv
+
+  # Reusable verification IP: TB-only interface + protocol checker (later: drivers,
+  # sim memory, comparators). Grouped under `simulation` so downstream projects can
+  # reuse it without pulling in our local testbenches.
+  - target: test
+    files:
+      - test/tl_intf.sv
+      - test/tl_assert.sv
+
+  # Local testbenches (top modules).
+  - target: tb
+    files:
+      - tb/tb_tl_assert.sv

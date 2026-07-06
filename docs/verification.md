@@ -6,7 +6,7 @@ TileLink IP, decided before the RTL modules are written so the infrastructure is
 ## 1. Scope & conformance levels
 
 TileLink defines three nested conformance levels: **TL-UL** ⊂ **TL-UH** ⊂ **TL-C**. The current
-opcode set in [`tl_pkg`](../src/tl_pkg.sv) (`Get`, `PutFullData`, `PutPartialData`, `ArithmeticData`,
+opcode set in [`tl_pkg`](../rtl/tl_pkg.sv) (`Get`, `PutFullData`, `PutPartialData`, `ArithmeticData`,
 `LogicalData`, `Intent` on A; `AccessAck`, `AccessAckData`, `HintAck` on D) targets **TL-UL and
 TL-UH**. TL-C (cache-coherent B/C/E channels) is out of scope for now.
 
@@ -144,7 +144,7 @@ behind `` `ifndef VERILATOR ``; never let the Verilator tier depend on it.
 
 **Implication:** we are no longer forced off virtual interfaces / constraints for Verilator's sake.
 The only remaining reason to stay conservative is portability to *older* Verilator or other vendor
-tools. Reproduce with `./test/spike/run.sh`.
+tools. Reproduce with `./tb/spike/run.sh`.
 
 ## 6. Verification topics checklist
 
@@ -165,21 +165,22 @@ tools. Reproduce with `./test/spike/run.sh`.
 include/tilelink/
   typedef.svh          # exists — FIX: `##` token-paste must become `` (double backtick); Verilator rejects `##`
   assign.svh           # NEW (DV interface adopted): struct<->DV macros
-src/
+rtl/                   # synthesizable RTL only (Bender: always compiled)
   tl_pkg.sv            # exists
-  tl_intf.sv           # exists; DV interface would live here, TB-only
-  tl_assert.sv         # NEW: Layer 0 bind checker
-test/
+test/                  # reusable verification IP (Bender target: simulation)
+  tl_intf.sv           # exists; DV interface, TB-only
+  tl_assert.sv         # Layer 0 bind checker
   tl_test.sv           # NEW: DV package (beats, driver, rand master/slave, monitor, scoreboard)
   tl_sim_mem.sv        # NEW: golden memory slave
+tb/                    # local testbenches (Bender target: test)
   tb_tl_*.sv           # testbenches
-  spike/               # Phase 0 throwaway Verilator capability probes
+  spike/               # Phase 0 throwaway Verilator capability probes (git-ignored)
 formal/                # deferred
 ```
 
 ## 8. Phasing
 
-- **Phase 0 — Verilator capability spike** (`test/spike/`). ✅ **DONE** — Verilator 5.050 supports
+- **Phase 0 — Verilator capability spike** (`tb/spike/`). ✅ **DONE** — Verilator 5.050 supports
   the full class-based DV idiom (see §5). Driver architecture: AXI-style TB-only interface + class
   driver, RTL struct-based.
 - **Phase 1 — `tl_assert` bind checker** + a Verilator smoke TB. Unblocks RTL immediately.
