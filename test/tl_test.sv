@@ -15,6 +15,9 @@
 //                                 separate thread (echoes opcode/size/source, random data, random
 //                                 `denied`) — up to `MaxOutstanding` accepted, optionally answered out
 //                                 of order — with random ready/response back-pressure.
+//   * `tl_monitor`              : passive; streams every accepted A/D beat into two mailboxes.
+//   * `tl_scoreboard`           : keeps a byte-accurate golden memory and checks every response's
+//                                 correspondence + read data (paired with the `tl_sim_mem` slave).
 //
 // Legality is generated up-front here so a `bind`-ed `tl_assert` stays silent on this traffic; the
 // checker remains the source of truth for what "legal" means.
@@ -499,6 +502,171 @@ package tl_test;
     endtask
   endclass
 
+  // ------------------------------------------------------------------------------------------------
+  // Passive monitor
+  // ------------------------------------------------------------------------------------------------
+
+  /// Watches a bus and streams every *accepted* A and D beat into two mailboxes, for a scoreboard or
+  /// coverage collector. Purely passive — drives nothing, so it can share the bus with any master and
+  /// slave. `monitor()` spawns two background sampling loops and returns.
+  class tl_monitor #(
+    parameter tl_cfg_t cfg = TlDefaultCfg,
+    parameter time     TA  = 0ns,
+    parameter time     TT  = 0ns
+  );
+    typedef tl_a_beat #(.cfg(cfg))              a_beat_t;
+    typedef tl_d_beat #(.cfg(cfg))              d_beat_t;
+    typedef tl_driver #(.cfg(cfg), .TA(TA), .TT(TT)) drv_t;
+
+    drv_t                drv;
+    mailbox #(a_beat_t)  a_mbx;
+    mailbox #(d_beat_t)  d_mbx;
+
+    function new(virtual TileLink #(.cfg(cfg)) tl,
+                 mailbox #(a_beat_t) a_mbx,
+                 mailbox #(d_beat_t) d_mbx);
+      drv         = new(tl);
+      this.a_mbx  = a_mbx;
+      this.d_mbx  = d_mbx;
+    endfunction
+
+    task automatic monitor();
+      fork
+        forever begin a_beat_t b; drv.mon_a(b); a_mbx.put(b); end
+        forever begin d_beat_t b; drv.mon_d(b); d_mbx.put(b); end
+      join_none
+    endtask
+  endclass
+
+  // ------------------------------------------------------------------------------------------------
+  // Scoreboard (end-to-end data integrity against a golden memory)
+  // ------------------------------------------------------------------------------------------------
+
+  /// Consumes the monitor's A/D beat streams, keeps its own byte-accurate golden memory, and checks
+  /// every response: opcode/size/source correspondence, never-denied, and — for reads — the returned
+  /// data against what earlier writes stored.
+  ///
+  /// Scope: Get / PutFullData / PutPartialData (the memory-mapped opcodes a plain RAM slave serves,
+  /// matching `tl_sim_mem` and a `MemOpsOnly` master). Assumes responses come back in request order,
+  /// as produced by `tl_rand_master` run at `MaxOutstanding == 1`; a multi-outstanding / out-of-order
+  /// scoreboard (keyed by source) is future work.
+  class tl_scoreboard #(
+    parameter tl_cfg_t cfg = TlDefaultCfg
+  );
+    `TL_TYPEDEF_FIELDS_ANON_T(cfg)
+    typedef tl_a_beat #(.cfg(cfg)) a_beat_t;
+    typedef tl_d_beat #(.cfg(cfg)) d_beat_t;
+    localparam int unsigned ByteW = cfg.DataWidth;
+
+    logic [7:0]          gmem [addr_t];
+    mailbox #(a_beat_t)  a_mbx;
+    mailbox #(d_beat_t)  d_mbx;
+
+    int unsigned n_msgs   = 0;  // full D messages checked
+    int unsigned n_beats  = 0;  // D beats checked
+    int unsigned n_errors = 0;
+
+    function new(mailbox #(a_beat_t) a_mbx, mailbox #(d_beat_t) d_mbx);
+      this.a_mbx = a_mbx;
+      this.d_mbx = d_mbx;
+    endfunction
+
+    function automatic logic [7:0] rd(input addr_t a);
+      return gmem.exists(a) ? gmem[a] : 8'h00;
+    endfunction
+
+    /// Natural contiguous byte-lane mask for a naturally aligned access (spec Sec 4.5).
+    function automatic mask_t nat_mask(input size_t size, input addr_t addr);
+      mask_t       m   = '0;
+      int unsigned n   = 1 << size;
+      int unsigned off = addr % ByteW;
+      for (int unsigned b = 0; b < ByteW; b++)
+        if (b >= off && b < off + n) m[b] = 1'b1;
+      return m;
+    endfunction
+
+    /// Apply one write beat (Put*) to the golden memory; a no-op for reads.
+    function automatic void apply_write_beat(input a_opcode_e op, input addr_t base,
+                                             input int unsigned idx, input a_beat_t b);
+      if ((op == PutFullData) || (op == PutPartialData))
+        for (int unsigned l = 0; l < ByteW; l++)
+          if (b.mask[l]) gmem[base + idx*ByteW + l] = b.data[8*l +: 8];
+    endfunction
+
+    /// Check one D beat against the prediction for this message.
+    function automatic void check_d_beat(input a_beat_t a0, input addr_t base, input int unsigned idx,
+                                         input d_beat_t d, input d_opcode_e dop);
+      n_beats++;
+      if (d.opcode !== dop) begin
+        n_errors++;
+        $display("[tl_scoreboard] ERROR: src %0d: D opcode %0d != expected %0d", a0.source, d.opcode, dop);
+      end
+      if (d.size !== a0.size) begin
+        n_errors++;
+        $display("[tl_scoreboard] ERROR: src %0d: D size %0d != request size %0d", a0.source, d.size, a0.size);
+      end
+      if (d.source !== a0.source) begin
+        n_errors++;
+        $display("[tl_scoreboard] ERROR: D source %0d != request source %0d", d.source, a0.source);
+      end
+      if (d.denied !== 1'b0) begin
+        n_errors++;
+        $display("[tl_scoreboard] ERROR: src %0d: unexpected denied response", a0.source);
+      end
+      // Data check for reads: compare only the request's active byte lanes.
+      if (d_opcode_has_data(dop)) begin
+        mask_t am = nat_mask(a0.size, a0.address);
+        for (int unsigned l = 0; l < ByteW; l++)
+          if (am[l]) begin
+            logic [7:0] exp = rd(base + idx*ByteW + l);
+            if (d.data[8*l +: 8] !== exp) begin
+              n_errors++;
+              $display("[tl_scoreboard] ERROR: src %0d beat %0d lane %0d: read 0x%02x != expected 0x%02x",
+                     a0.source, idx, l, d.data[8*l +: 8], exp);
+            end
+          end
+      end
+    endfunction
+
+    /// Reassemble each A message, update the golden memory, then check its D response.
+    task automatic run();
+      a_beat_t a0;
+      forever begin
+        a_opcode_e   op;
+        d_opcode_e   dop;
+        int unsigned a_nb, d_nb;
+        addr_t       base;
+
+        a_mbx.get(a0);
+        op   = a0.opcode;
+        base = a0.address & ~addr_t'(ByteW-1);
+        a_nb = tl_num_beats(a_opcode_has_data(op), int'(a0.size), ByteW);
+        apply_write_beat(op, base, 0, a0);
+        for (int unsigned i = 1; i < a_nb; i++) begin
+          a_beat_t ai;
+          a_mbx.get(ai);
+          apply_write_beat(op, base, i, ai);
+        end
+
+        dop  = a_to_d_opcode(op);
+        d_nb = tl_num_beats(d_opcode_has_data(dop), int'(a0.size), ByteW);
+        for (int unsigned i = 0; i < d_nb; i++) begin
+          d_beat_t db;
+          d_mbx.get(db);
+          check_d_beat(a0, base, i, db, dop);
+        end
+        n_msgs++;
+      end
+    endtask
+
+    function void report(input int unsigned expected_msgs);
+      $display("SCOREBOARD: checked %0d messages (%0d D beats), %0d errors", n_msgs, n_beats, n_errors);
+      if ((n_errors == 0) && (n_msgs == expected_msgs))
+        $display("SCOREBOARD RESULT: PASS - checked %0d messages, 0 errors", n_msgs);
+      else
+        $display("SCOREBOARD RESULT: FAIL - %0d errors, %0d/%0d messages checked",
+                 n_errors, n_msgs, expected_msgs);
+    endfunction
   endclass
 
 endpackage
