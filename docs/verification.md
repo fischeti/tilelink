@@ -189,13 +189,15 @@ rtl/                   # synthesizable RTL only (Bender: always compiled)
 test/                  # reusable verification IP (Bender target: test)
   tl_intf.sv           # exists; DV interface, TB-only (clk_i + full A/D incl. a_corrupt)
   tl_assert.sv         # exists; Layer 0 bind checker
-  tl_test.sv           # exists; DV package (beats, driver, rand master/slave) — monitor/scoreboard TBD
-  tl_sim_mem.sv        # NEW (Phase 3): golden memory slave
+  tl_test.sv           # exists; DV package (beats, driver, rand master/slave, monitor, scoreboard)
+  tl_sim_mem.sv        # exists (Phase 3); struct-ported golden memory slave
 tb/                    # local testbenches (Bender target: tb)
   tb_tl_assert.sv      # Phase 1 checker smoke TB
   tb_tl_driver.sv      # Phase 2 DV driver/rand TB
+  tb_tl_scoreboard.sv  # Phase 3 monitor+scoreboard vs golden-memory TB (seed sweep)
   run_tl_assert.sh     # Phase 1 Verilator smoke runner
   run_tl_driver.sh     # Phase 2 Verilator smoke runner
+  run_tl_scoreboard.sh # Phase 3 Verilator seed-sweep runner
   spike/               # Phase 0 throwaway Verilator capability probes (git-ignored)
 formal/                # deferred
 ```
@@ -221,9 +223,10 @@ formal/                # deferred
   plain `tl_a_beat`/`tl_d_beat` data classes (no `rand`, no signal handles); a `tl_driver` class over a
   `virtual TileLink` — one class serves both sides, master `send_a`/`recv_d` and slave `recv_a`/`send_d`
   touching disjoint signals, plus passive `mon_a`/`mon_d`; a `tl_rand_master` generating **legal** random
-  A messages via hand-rolled `$urandom_range` (single-outstanding, so sources never collide); a
+  A messages via hand-rolled `$urandom_range`; a
   `tl_rand_slave` returning protocol-correct D (echoed opcode/size/source, one `denied` decision per burst
-  → `corrupt`) with random ready back-pressure. `test/tl_intf.sv` gained a `clk_i` port (for the
+  → `corrupt`) with random ready back-pressure. Both are **multiple-outstanding capable** (see the
+  multi-outstanding note below); the initial Phase-2 drop was single-outstanding. `test/tl_intf.sv` gained a `clk_i` port (for the
   virtual-interface driver) and the previously-missing `a_corrupt` signal. `tb/tb_tl_driver.sv` runs 200
   legal random TL-UH messages (measured mix: all six opcodes, ~36% bursts) with the bound `tl_assert`
   silent, then a `+NEGALIGN` phase driving one misaligned Get to prove the interface→struct→checker path
@@ -232,6 +235,36 @@ formal/                # deferred
   interfaces, `#TA/#TT` intra-assignment timing, and `$urandom_range` in classes all run. Remaining for
   Phase 3: monitor wiring, scoreboard, `tl_sim_mem`, seed-sweep regression.
 - **Phase 3 — monitor + scoreboard + `tl_sim_mem`; pseudo-random regression via `$urandom` seed sweep.**
+  ✅ **DONE** — `test/tl_sim_mem.sv` (struct-ported byte-addressable golden memory slave: Get /
+  PutFullData / PutPartialData byte-accurate incl. bursts, Intent → HintAck; atomics answered `denied`
+  as an unsupported RAM capability, documented — their data integrity stays out of scope, protocol-checked
+  by `tl_assert`). `test/tl_test.sv` gained a passive `tl_monitor` (streams every accepted A/D beat into
+  two `mailbox`es via the driver's `mon_a`/`mon_d`) and a `tl_scoreboard` (its own byte-accurate golden
+  memory; reassembles each A message, then checks the D response's opcode/size/source correspondence,
+  never-denied, and — for reads — the returned data on the request's active byte lanes). `tl_rand_master`
+  gained `MemOpsOnly` (restrict to the three memory opcodes) and `AddrSpaceBytes` (confine addresses to a
+  window so Puts and Gets collide → real write-then-read-back, ~450–490 non-zero read-back lanes checked
+  per run). `tb/tb_tl_scoreboard.sv` wires a `MemOpsOnly` master into a 256-byte window against
+  `tl_sim_mem` — bridged with `TL_ASSIGN_TO_REQ` / `TL_ASSIGN_FROM_RESP` (first exercise of the
+  struct→interface `FROM_` direction) — with the monitor+scoreboard observing and a bound `tl_assert`
+  silent. `tb/run_tl_scoreboard.sh` sweeps 8 `$urandom` seeds (all PASS, traffic varies per seed) plus a
+  `+INJECT` negative run where `tl_sim_mem` corrupts one read response and the scoreboard fires (checker
+  stays silent — a data error is not a protocol error). The scoreboard assumes in-order single-outstanding
+  responses, so `tb/tb_tl_scoreboard.sv` pins the master to `MaxOutstanding(1)`; a source-keyed
+  multi-outstanding/out-of-order scoreboard is future work. Remaining: functional coverage; broaden atomics
+  to full data-model.
+- **Multiple outstanding (drivers) — ✅ DONE.** `tl_rand_master` and `tl_rand_slave` gained the AXI-style
+  decoupled request/response idiom. The master takes `MaxOutstanding` (default 1): a `mailbox`-based
+  source-ID pool (`0..min(MaxOutstanding, 2**MstWidth)-1`) doubles as the depth cap and the uniqueness
+  guarantee — a requester thread `get()`s a free source per message (blocking at the cap), a responder
+  thread drains each D message (keyed on the arriving source, so out-of-order tolerant) and `put()`s the
+  source back. The slave takes `MaxOutstanding` + `OutOfOrder`: an accept thread queues A messages
+  (a_ready back-pressure when the pending queue is full), a respond thread answers them in request order
+  or at random. Both threads touch **disjoint interface nets** (master: `a_*`/`a_valid` vs `d_ready`;
+  slave: `a_ready` vs `d_*`/`d_valid`), so the shared `virtual TileLink` sees no whole-struct clobber. The
+  `tl_assert` in-flight-source tracker (which already allows concurrent/reordered responses) is the check:
+  `tb/tb_tl_driver.sv` now runs the 200-message positive phase at `MaxOutstanding(4)` + `OutOfOrder(1)`
+  (observed depth reaches the full 4 in flight) with the checker silent, and `+NEGALIGN` still fires.
 - **Phase 4 — CI tiering, interop/`tl_chan_compare`.** Formal + coverage picked up here or later.
 
 ## 9. Reference material
