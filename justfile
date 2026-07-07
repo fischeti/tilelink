@@ -6,10 +6,13 @@ slang_flist   := ".slang/tilelink.f"
 default:
     @just --list
 
-# Regenerate the slang-server build file list from Bender (local sources only, --no-deps).
-# Run after adding or removing sources in Bender.yml.
+# Regenerate the slang-server build file list from Bender. We lint local sources only (--no-deps),
+# but still need the dependency include dirs so headers like common_cells/registers.svh resolve; so
+# we first emit every include dir (deps included, via --only-includes), then append the local-only
+# defines and file list. Run after adding or removing sources in Bender.yml.
 slang-flist:
-    @bender script flist-plus {{flist_targets}} --no-deps > {{slang_flist}}
+    @bender script flist-plus {{flist_targets}} --only-includes > {{slang_flist}}
+    @bender script flist-plus {{flist_targets}} --no-deps >> {{slang_flist}}
 
 # Lint all sources with slang (fast syntax/semantic check, no hierarchy elaboration).
 lint-slang: slang-flist
