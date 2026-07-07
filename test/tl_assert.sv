@@ -12,7 +12,7 @@
 
 module tl_assert #(
   parameter  tl_pkg::tl_cfg_t   cfg   = tl_pkg::TlDefaultCfg,
-  parameter  tl_pkg::tl_level_e Level = tl_pkg::TL_UH,
+  parameter  tl_pkg::tl_level_e Level = tl_pkg::UH,
   localparam type               req_t = `TL_REQ_T(cfg),
   localparam type               rsp_t = `TL_RSP_T(cfg)
 ) (
@@ -56,7 +56,7 @@ module tl_assert #(
   // A-channel legality: each beat must be well-formed whenever presented (`a_valid`), accepted or not.
   `TLA(a_opcode_legal_c, a_valid |-> a_opcode_legal(tl_req_i.a.opcode, Level),
        "illegal A opcode for the configured conformance level")
-  `TLA(a_tlul_single_word, a_valid |-> ((Level != TL_UL) || (int'(tl_req_i.a.size) <= $clog2(ByteW))),
+  `TLA(a_tlul_single_word, a_valid |-> ((Level != UL) || (int'(tl_req_i.a.size) <= $clog2(ByteW))),
        "TL-UL access size exceeds a single bus word")
   `TLA(a_addr_aligned, a_valid |-> ((tl_req_i.a.address & ((1 << tl_req_i.a.size) - 1)) == 0),
        "A address is not aligned to a_size")

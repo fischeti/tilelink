@@ -189,7 +189,7 @@ module tb_tl_assert;
     .clk_i(clk), .rst_ni(rst_n), .req_o(req_bfm), .rsp_i(rsp_slave));
 
   // Checker instantiated directly on the bus nets (see Phase-1 notes on `bind` under Verilator).
-  tl_assert #(.cfg(Cfg), .Level(TL_UH)) i_tl_assert (
+  tl_assert #(.cfg(Cfg), .Level(UH)) i_tl_assert (
     .clk_i(clk), .rst_ni(rst_n), .tl_req_i(req), .tl_rsp_i(rsp));
 
   function automatic logic [Cfg.DataWidth-1:0] mk_mask(logic [2:0] size, logic [31:0] addr);

@@ -42,10 +42,10 @@ package tl_pkg;
   } d_opcode_e;
 
   /// TileLink conformance level.
-  typedef enum int unsigned {
-    TL_UL,  // Uncached Lightweight (single beat)
-    TL_UH,  // Uncached Heavyweight (bursts, atomics, hints)
-    TL_C    // Cached (coherence; out of scope for now)
+  typedef enum logic [1:0] {
+    UL,  // Uncached Lightweight (single beat)
+    UH,  // Uncached Heavyweight (bursts, atomics, hints)
+    C    // Cached (coherence; out of scope for now)
   } tl_level_e;
 
   /// True if the A-channel opcode carries a data payload.
@@ -72,9 +72,9 @@ package tl_pkg;
   /// True if an A-channel opcode is legal at the given conformance level.
   function automatic logic a_opcode_legal(a_opcode_e op, tl_level_e level);
     case (op)
-      Get, PutFullData, PutPartialData:    return 1'b1;              // TL-UL and up
-      ArithmeticData, LogicalData, Intent: return (level != TL_UL);  // TL-UH and up
-      default:                             return 1'b0;              // illegal encoding
+      Get, PutFullData, PutPartialData:    return 1'b1;          // TL-UL and up
+      ArithmeticData, LogicalData, Intent: return (level != UL); // TL-UH and up
+      default:                             return 1'b0;          // illegal encoding
     endcase
   endfunction
 
