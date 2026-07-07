@@ -24,6 +24,7 @@ sources:
       - test/tl_intf.sv
       - test/tl_test.sv
       - test/tl_assert.sv
+      - test/tl_sim_mem.sv
 
   # Local testbenches (top modules).
   - target: tb
