@@ -8,10 +8,13 @@
 //                                 slave tasks (`recv_a`/`send_d`) touch disjoint signals, so a master
 //                                 and a slave agent may share the same bus.
 //   * `tl_rand_master`          : issues legal random A messages, hand-rolled with `$urandom_range`
-//                                 (portable to every simulator, per the DV plan), then drains the
-//                                 matching D response. Single-outstanding, so sources never collide.
-//   * `tl_rand_slave`           : accepts A, returns protocol-correct D (echoes opcode/size/source,
-//                                 random data, random `denied`), with random ready back-pressure.
+//                                 (portable to every simulator, per the DV plan), and drains their D
+//                                 responses. Up to `MaxOutstanding` messages in flight via a source-ID
+//                                 pool (concurrent, out-of-order tolerant); depth 1 = single-outstanding.
+//   * `tl_rand_slave`           : accepts A into a pending queue and returns protocol-correct D from a
+//                                 separate thread (echoes opcode/size/source, random data, random
+//                                 `denied`) — up to `MaxOutstanding` accepted, optionally answered out
+//                                 of order — with random ready/response back-pressure.
 //
 // Legality is generated up-front here so a `bind`-ed `tl_assert` stays silent on this traffic; the
 // checker remains the source of truth for what "legal" means.
@@ -232,15 +235,23 @@ package tl_test;
   // ------------------------------------------------------------------------------------------------
 
   /// Issues legal random A messages for the configured conformance level and drains their responses.
-  /// Blocking / single-outstanding: it fully consumes one message's D response before the next A, so
-  /// a source is never reused while outstanding.
+  /// Up to `MaxOutstanding` messages may be in flight at once: a requester thread issues A messages
+  /// (each drawing a distinct source from a pool that caps the depth), and a responder thread drains
+  /// their D responses and frees the source. Tolerant of out-of-order D. Depth 1 = single-outstanding.
   class tl_rand_master #(
     parameter tl_cfg_t     cfg           = TlDefaultCfg,
     parameter tl_level_e   Level         = UH,
     parameter time         TA            = 0ns,
     parameter time         TT            = 0ns,
-    parameter int unsigned MaxBurstBeats = 4,
-    parameter int unsigned CorruptPct    = 0   // chance a data-bearing A beat sets `corrupt`
+    parameter int unsigned MaxBurstBeats  = 4,
+    parameter int unsigned CorruptPct     = 0,  // chance a data-bearing A beat sets `corrupt`
+    parameter bit          MemOpsOnly     = 0,  // restrict to Get/PutFull/PutPartial (no atomics/hints)
+    parameter int unsigned AddrSpaceBytes = 0,  // confine addresses to [0,N) (power of two, >= max
+                                                // access); 0 = full address space. A small window
+                                                // makes Puts and Gets collide so a golden-memory
+                                                // scoreboard actually checks write-then-read-back.
+    parameter int unsigned MaxOutstanding = 1   // max in-flight A messages; the source-ID pool caps
+                                                // this at 2**MstWidth. 1 = single-outstanding.
   );
     // Field types (addr_t, size_t, source_t, sink_t, mask_t, data_t) from the shared width macros.
     `TL_TYPEDEF_FIELDS_ANON_T(cfg)
@@ -249,14 +260,31 @@ package tl_test;
     typedef tl_d_beat #(.cfg(cfg)) d_beat_t;
     typedef tl_driver #(.cfg(cfg), .TA(TA), .TT(TT)) drv_t;
 
+    // Number of distinct source IDs the pool draws from = the effective outstanding cap.
+    localparam int unsigned NumSrc = (MaxOutstanding < (2**cfg.MstWidth)) ? MaxOutstanding
+                                                                          : (2**cfg.MstWidth);
+
     drv_t drv;
+    // Free-list of source IDs. `get()` blocks when empty, so it both bounds the outstanding depth and
+    // guarantees a source is never reused while its response is still in flight.
+    mailbox #(int unsigned) free_src;
 
     function new(virtual TileLink #(.cfg(cfg)) tl);
-      drv = new(tl);
+      drv      = new(tl);
+      free_src = new();
+      init_src_pool();
+    endfunction
+
+    /// (Re)fill the source pool with IDs 0..NumSrc-1 (draining any stale entries first).
+    function void init_src_pool();
+      int unsigned s;
+      while (free_src.try_get(s) > 0) // drain any stale entries
+      for (int unsigned i = 0; i < NumSrc; i++) void'(free_src.try_put(i));  // unbounded: never fails
     endfunction
 
     function void reset();
       drv.reset_master();
+      init_src_pool();
     endfunction
 
     /// Natural contiguous byte-lane mask for a naturally aligned access (spec Sec 4.5).
@@ -275,8 +303,9 @@ package tl_test;
       a_opcode_e   op;
       int unsigned max_size;
       size_t       size;
-      // Pick a legal opcode for the level.
-      if (Level == UL) begin
+      // Pick a legal opcode for the level. `MemOpsOnly` and TL-UL both restrict to the three
+      // memory-mapped opcodes (a golden-memory scoreboard only models Get/Put data integrity).
+      if (MemOpsOnly || (Level == UL)) begin
         case ($urandom_range(0, 2))
           0:       op = Get;
           1:       op = PutFullData;
@@ -299,8 +328,11 @@ package tl_test;
       b.opcode  = op;
       b.param   = '0;
       b.size    = size;
-      b.source  = source_t'($urandom_range(0, (2**cfg.MstWidth) - 1));
-      b.address = addr_t'($urandom) & ~((addr_t'(1) << size) - 1);  // aligned to 2**size, any offset below
+      b.source  = '0;  // stamped by the requester thread from the source-ID pool
+      // Confine to the address window (if any), then align down to 2**size.
+      b.address = addr_t'($urandom);
+      if (AddrSpaceBytes != 0) b.address = b.address & addr_t'(AddrSpaceBytes - 1);
+      b.address = b.address & ~((addr_t'(1) << size) - 1);
       b.mask    = (op == PutPartialData) ? (nat_mask(size, b.address) & mask_t'($urandom))
                                          : nat_mask(size, b.address);
       b.data    = $urandom;
@@ -309,11 +341,9 @@ package tl_test;
       return b;
     endfunction
 
-    /// Drive one full A message and drain its D response.
-    task automatic send_msg(input a_beat_t b);
+    /// Drive one full A message (all its beats). Does not touch the D channel.
+    task automatic send_a_msg(input a_beat_t b);
       int unsigned a_nb = tl_num_beats(a_opcode_has_data(b.opcode), int'(b.size), cfg.DataWidth);
-      d_opcode_e   dop  = a_to_d_opcode(b.opcode);
-      int unsigned d_nb = tl_num_beats(d_opcode_has_data(dop), int'(b.size), cfg.DataWidth);
       for (int unsigned i = 0; i < a_nb; i++) begin
         a_beat_t bb = new;
         bb.opcode  = b.opcode;
@@ -326,19 +356,50 @@ package tl_test;
         bb.data    = b.data + i;  // vary data per beat; control stays constant (a_burst_const)
         drv.send_a(bb);
       end
-      for (int unsigned i = 0; i < d_nb; i++) begin
-        d_beat_t db;
-        drv.recv_d(db);
-      end
     endtask
 
-    /// Run `n_txn` random messages, with occasional idle gaps between them.
+    /// Receive one full D message (its beats are contiguous on the channel) and return its source.
+    /// Derives the beat count from the first beat, so it keys on whatever source arrives and thus
+    /// tolerates out-of-order responses across sources.
+    task automatic recv_d_msg(output int unsigned src);
+      d_beat_t     db;
+      int unsigned d_nb;
+      drv.recv_d(db);
+      src  = int'(db.source);
+      d_nb = tl_num_beats(d_opcode_has_data(db.opcode), int'(db.size), cfg.DataWidth);
+      for (int unsigned i = 1; i < d_nb; i++) drv.recv_d(db);
+    endtask
+
+    /// Blocking single message: drive the A burst, then drain its D. Used by the directed helper.
+    task automatic send_msg(input a_beat_t b);
+      int unsigned src;
+      send_a_msg(b);
+      recv_d_msg(src);
+    endtask
+
+    /// Run `n_txn` random messages with up to `MaxOutstanding` in flight. A requester thread issues A
+    /// messages (each drawing a free source from the pool, blocking at the depth cap); a responder
+    /// thread drains their D responses and returns the source to the pool. Tolerates out-of-order D.
     task automatic run(input int unsigned n_txn);
-      for (int unsigned i = 0; i < n_txn; i++) begin
-        a_beat_t b = rand_a_beat();
-        repeat ($urandom_range(0, 2)) drv.cycle_end();  // idle: a_valid stays low
-        send_msg(b);
-      end
+      fork
+        begin : requester
+          for (int unsigned i = 0; i < n_txn; i++) begin
+            int unsigned src;
+            a_beat_t     b = rand_a_beat();
+            repeat ($urandom_range(0, 2)) drv.cycle_end();  // idle: a_valid stays low
+            free_src.get(src);                              // blocks while MaxOutstanding are in flight
+            b.source = source_t'(src);
+            send_a_msg(b);
+          end
+        end
+        begin : responder
+          for (int unsigned i = 0; i < n_txn; i++) begin
+            int unsigned src;
+            recv_d_msg(src);
+            free_src.put(src);
+          end
+        end
+      join
     endtask
 
     /// Directed helper: send exactly this beat (e.g. an illegal one for a negative test).
@@ -351,20 +412,27 @@ package tl_test;
   // Random slave
   // ------------------------------------------------------------------------------------------------
 
-  /// Accepts A messages and returns protocol-correct D responses. One message at a time.
+  /// Accepts A messages and returns protocol-correct D responses, with up to `MaxOutstanding`
+  /// accepted-but-unanswered at once (a_ready back-pressure when full). Responses go out in request
+  /// order by default, or in random order when `OutOfOrder` is set.
   class tl_rand_slave #(
-    parameter tl_cfg_t     cfg        = TlDefaultCfg,
-    parameter time         TA         = 0ns,
-    parameter time         TT         = 0ns,
-    parameter int unsigned DeniedPct  = 10,  // chance a response is `denied`
-    parameter int unsigned MaxStall   = 3    // max random ready/response back-pressure, in cycles
+    parameter tl_cfg_t     cfg            = TlDefaultCfg,
+    parameter time         TA             = 0ns,
+    parameter time         TT             = 0ns,
+    parameter int unsigned DeniedPct      = 10,  // chance a response is `denied`
+    parameter int unsigned MaxStall       = 3,   // max random ready/response back-pressure, in cycles
+    parameter int unsigned MaxOutstanding = 1,   // accepted-but-unanswered request cap (a_ready
+                                                 // back-pressure when full). 1 = single-outstanding.
+    parameter bit          OutOfOrder     = 0    // 1 = answer pending requests in random order
   );
 
     typedef tl_a_beat #(.cfg(cfg)) a_beat_t;
     typedef tl_d_beat #(.cfg(cfg)) d_beat_t;
     typedef tl_driver #(.cfg(cfg), .TA(TA), .TT(TT)) drv_t;
 
-    drv_t drv;
+    drv_t    drv;
+    // Accepted requests awaiting a D response (first beat of each message carries source/size/opcode).
+    a_beat_t pend_q[$];
 
     function new(virtual TileLink #(.cfg(cfg)) tl);
       drv = new(tl);
@@ -372,20 +440,35 @@ package tl_test;
 
     function void reset();
       drv.reset_slave();
+      pend_q.delete();
     endfunction
 
-    /// Serve requests forever.
-    task automatic run();
+    /// Accept A messages into the pending queue, back-pressuring a_ready when it is full.
+    task automatic accept();
       forever begin
         a_beat_t     ab;
-        d_opcode_e   dop;
-        int unsigned a_nb, d_nb;
-        logic        deny;
-
+        int unsigned a_nb;
+        wait (pend_q.size() < MaxOutstanding);                  // room to accept another message
         repeat ($urandom_range(0, MaxStall)) drv.cycle_end();  // A back-pressure: a_ready stays low
         drv.recv_a(ab);
         a_nb = tl_num_beats(a_opcode_has_data(ab.opcode), int'(ab.size), cfg.DataWidth);
         for (int unsigned i = 1; i < a_nb; i++) drv.recv_a(ab);  // consume remaining request beats
+        pend_q.push_back(ab);
+      end
+    endtask
+
+    /// Answer pending requests with protocol-correct D bursts (in request order, or random if OoO).
+    task automatic respond();
+      forever begin
+        a_beat_t     ab;
+        d_opcode_e   dop;
+        int unsigned d_nb, idx;
+        logic        deny;
+
+        wait (pend_q.size() > 0);
+        idx = OutOfOrder ? $urandom_range(0, pend_q.size() - 1) : 0;
+        ab  = pend_q[idx];
+        pend_q.delete(idx);
 
         dop  = a_to_d_opcode(ab.opcode);
         d_nb = tl_num_beats(d_opcode_has_data(dop), int'(ab.size), cfg.DataWidth);
@@ -406,6 +489,16 @@ package tl_test;
         end
       end
     endtask
+
+    /// Serve requests forever, accepting and responding concurrently (up to MaxOutstanding in flight).
+    task automatic run();
+      fork
+        accept();
+        respond();
+      join
+    endtask
+  endclass
+
   endclass
 
 endpackage

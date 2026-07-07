@@ -1,8 +1,10 @@
 // Phase 2 testbench for the `tl_test` DV layer.
 //   * A `tl_rand_master` issues legal random A messages (TL-UH: single beats + bursts, atomics,
-//     hints) and drains their responses; a `tl_rand_slave` answers with protocol-correct D and
-//     random ready back-pressure. Both talk through the TB-only `TileLink` interface via a class
-//     `tl_driver` — the AXI-style virtual-interface idiom.
+//     hints) with up to 4 outstanding, and drains their responses; a `tl_rand_slave` answers with
+//     protocol-correct D — out of order — and random ready back-pressure. Both talk through the
+//     TB-only `TileLink` interface via a class `tl_driver` — the AXI-style virtual-interface idiom.
+//     The bound checker's in-flight-source tracker validates that the concurrent, reordered traffic
+//     stays protocol-legal.
 //   * The struct-ported `tl_assert` checker is bound onto the same bus by bridging the interface to
 //     `req_t`/`rsp_t` with the `TL_ASSIGN_TO_*` macros from assign.svh. On legal traffic it stays
 //     silent; the `+NEGALIGN` phase drives one misaligned Get to prove the whole path still fires.
@@ -37,8 +39,9 @@ module tb_tl_driver;
   tl_assert #(.cfg(Cfg), .Level(UH)) i_chk (
     .clk_i(clk), .rst_ni(rst_n), .tl_req_i(mon_req), .tl_rsp_i(mon_rsp));
 
-  typedef tl_rand_master #(.cfg(Cfg), .Level(UH), .TA(TA), .TT(TT)) master_t;
-  typedef tl_rand_slave  #(.cfg(Cfg), .TA(TA), .TT(TT))             slave_t;
+  // MstWidth=2 -> 4 source IDs, so up to 4 messages may be in flight; the slave answers out of order.
+  typedef tl_rand_master #(.cfg(Cfg), .Level(UH), .TA(TA), .TT(TT), .MaxOutstanding(4)) master_t;
+  typedef tl_rand_slave  #(.cfg(Cfg), .TA(TA), .TT(TT), .MaxOutstanding(4), .OutOfOrder(1)) slave_t;
   typedef tl_a_beat #(.cfg(Cfg)) a_beat_t;
 
   master_t mst;
