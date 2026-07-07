@@ -182,18 +182,20 @@ tools. Reproduce with `./tb/spike/run.sh`.
 
 ```
 include/tilelink/
-  typedef.svh          # exists — FIX: `##` token-paste must become `` (double backtick); Verilator rejects `##`
-  assign.svh           # NEW (DV interface adopted): struct<->DV macros
+  typedef.svh          # exists; struct type-expression + named-typedef macros
+  assign.svh           # exists; interface<->struct TL_ASSIGN_*/TL_SET_* macros
 rtl/                   # synthesizable RTL only (Bender: always compiled)
   tl_pkg.sv            # exists
-test/                  # reusable verification IP (Bender target: simulation)
-  tl_intf.sv           # exists; DV interface, TB-only
-  tl_assert.sv         # Layer 0 bind checker
-  tl_test.sv           # NEW: DV package (beats, driver, rand master/slave, monitor, scoreboard)
-  tl_sim_mem.sv        # NEW: golden memory slave
-tb/                    # local testbenches (Bender target: test)
-  tb_tl_*.sv           # testbenches
-  run_tl_assert.sh     # Verilator smoke runner
+test/                  # reusable verification IP (Bender target: test)
+  tl_intf.sv           # exists; DV interface, TB-only (clk_i + full A/D incl. a_corrupt)
+  tl_assert.sv         # exists; Layer 0 bind checker
+  tl_test.sv           # exists; DV package (beats, driver, rand master/slave) — monitor/scoreboard TBD
+  tl_sim_mem.sv        # NEW (Phase 3): golden memory slave
+tb/                    # local testbenches (Bender target: tb)
+  tb_tl_assert.sv      # Phase 1 checker smoke TB
+  tb_tl_driver.sv      # Phase 2 DV driver/rand TB
+  run_tl_assert.sh     # Phase 1 Verilator smoke runner
+  run_tl_driver.sh     # Phase 2 Verilator smoke runner
   spike/               # Phase 0 throwaway Verilator capability probes (git-ignored)
 formal/                # deferred
 ```
@@ -213,7 +215,22 @@ formal/                # deferred
   (`d_resp_not_before_req`). TB exercises 2- and 4-beat bursts; negative runs cover misalignment, a
   mid-burst control change, source reuse, and a response with no request (`+NEGRESPNOREQ`). Remaining:
   broaden per-property negative tests; functional coverage.
-- **Phase 2 — `tl_driver` (or DV interface) + data-class beats + manual randomization + directed TB.**
+- **Phase 2 — DV layer `tl_test` + `assign.svh` bridge + directed/random TB.** ✅ **DONE** —
+  `include/tilelink/assign.svh` (interface↔struct `TL_ASSIGN_{FROM,TO}_{REQ,RESP}` continuous macros +
+  procedural `TL_SET_*`, built on shared A/D payload primitives). `test/tl_test.sv` (package `tl_test`):
+  plain `tl_a_beat`/`tl_d_beat` data classes (no `rand`, no signal handles); a `tl_driver` class over a
+  `virtual TileLink` — one class serves both sides, master `send_a`/`recv_d` and slave `recv_a`/`send_d`
+  touching disjoint signals, plus passive `mon_a`/`mon_d`; a `tl_rand_master` generating **legal** random
+  A messages via hand-rolled `$urandom_range` (single-outstanding, so sources never collide); a
+  `tl_rand_slave` returning protocol-correct D (echoed opcode/size/source, one `denied` decision per burst
+  → `corrupt`) with random ready back-pressure. `test/tl_intf.sv` gained a `clk_i` port (for the
+  virtual-interface driver) and the previously-missing `a_corrupt` signal. `tb/tb_tl_driver.sv` runs 200
+  legal random TL-UH messages (measured mix: all six opcodes, ~36% bursts) with the bound `tl_assert`
+  silent, then a `+NEGALIGN` phase driving one misaligned Get to prove the interface→struct→checker path
+  still fires; `tb/run_tl_driver.sh` is the runner (PASS across a 5-seed sweep, warning-free build).
+  Verilator 5.050 confirmed on the real design: struct-typed class parameters, parameterized `virtual`
+  interfaces, `#TA/#TT` intra-assignment timing, and `$urandom_range` in classes all run. Remaining for
+  Phase 3: monitor wiring, scoreboard, `tl_sim_mem`, seed-sweep regression.
 - **Phase 3 — monitor + scoreboard + `tl_sim_mem`; pseudo-random regression via `$urandom` seed sweep.**
 - **Phase 4 — CI tiering, interop/`tl_chan_compare`.** Formal + coverage picked up here or later.
 
