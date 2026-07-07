@@ -141,9 +141,9 @@ module tl_assert #(
       automatic logic [cfg.MstWidth-1:0] a_src = tl_req_i.a.source;
       automatic logic [cfg.MstWidth-1:0] d_src = tl_rsp_i.d.source;
       automatic int unsigned a_nb =
-          tl_num_beats(a_opcode_has_data(tl_req_i.a.opcode), 32'(tl_req_i.a.size), ByteW);
+          tl_num_beats(a_opcode_has_data(tl_req_i.a.opcode), int'(tl_req_i.a.size), ByteW);
       automatic int unsigned d_nb =
-          tl_num_beats(d_opcode_has_data(tl_rsp_i.d.opcode), 32'(tl_rsp_i.d.size), ByteW);
+          tl_num_beats(d_opcode_has_data(tl_rsp_i.d.opcode), int'(tl_rsp_i.d.size), ByteW);
       automatic bit a_new  = a_hs && (a_left_q == 0);                               // first request beat
       automatic bit d_new  = d_hs && (d_left_q == 0);                               // first response beat
       automatic bit d_done = d_hs && ((d_new && d_nb == 1) || (d_left_q == 1));

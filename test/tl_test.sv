@@ -242,11 +242,6 @@ package tl_test;
     parameter int unsigned MaxBurstBeats = 4,
     parameter int unsigned CorruptPct    = 0   // chance a data-bearing A beat sets `corrupt`
   );
-    localparam int unsigned DataBytes = cfg.DataWidth;
-    localparam int unsigned SrcW      = cfg.MstWidth;
-    localparam int unsigned BusLog2   = $clog2(DataBytes);
-    localparam int unsigned MaxSizeUH = BusLog2 + $clog2(MaxBurstBeats);
-
     // Field types (addr_t, size_t, source_t, sink_t, mask_t, data_t) from the shared width macros.
     `TL_TYPEDEF_FIELDS_ANON_T(cfg)
 
@@ -268,8 +263,8 @@ package tl_test;
     function automatic mask_t nat_mask(size_t size, addr_t addr);
       mask_t       m   = '0;
       int unsigned n   = 1 << size;
-      int unsigned off = addr % DataBytes;
-      for (int unsigned b = 0; b < DataBytes; b++)
+      int unsigned off = addr % cfg.DataWidth;
+      for (int unsigned b = 0; b < cfg.DataWidth; b++)
         if (b >= off && b < off + n) m[b] = 1'b1;
       return m;
     endfunction
@@ -298,13 +293,13 @@ package tl_test;
         endcase
       end
       // TL-UL is single-beat; TL-UH may burst up to MaxBurstBeats.
-      max_size = (Level == UL) ? BusLog2 : MaxSizeUH;
+      max_size = (Level == UL) ? $clog2(cfg.DataWidth) : $clog2(cfg.DataWidth) + $clog2(MaxBurstBeats);
       size     = size_t'($urandom_range(0, max_size));
 
       b.opcode  = op;
       b.param   = '0;
       b.size    = size;
-      b.source  = source_t'($urandom_range(0, (2**SrcW) - 1));
+      b.source  = source_t'($urandom_range(0, (2**cfg.MstWidth) - 1));
       b.address = addr_t'($urandom) & ~((addr_t'(1) << size) - 1);  // aligned to 2**size, any offset below
       b.mask    = (op == PutPartialData) ? (nat_mask(size, b.address) & mask_t'($urandom))
                                          : nat_mask(size, b.address);
@@ -316,9 +311,9 @@ package tl_test;
 
     /// Drive one full A message and drain its D response.
     task automatic send_msg(input a_beat_t b);
-      int unsigned a_nb = tl_num_beats(a_opcode_has_data(b.opcode), 32'(b.size), DataBytes);
+      int unsigned a_nb = tl_num_beats(a_opcode_has_data(b.opcode), int'(b.size), cfg.DataWidth);
       d_opcode_e   dop  = a_to_d_opcode(b.opcode);
-      int unsigned d_nb = tl_num_beats(d_opcode_has_data(dop), 32'(b.size), DataBytes);
+      int unsigned d_nb = tl_num_beats(d_opcode_has_data(dop), int'(b.size), cfg.DataWidth);
       for (int unsigned i = 0; i < a_nb; i++) begin
         a_beat_t bb = new;
         bb.opcode  = b.opcode;
@@ -364,7 +359,6 @@ package tl_test;
     parameter int unsigned DeniedPct  = 10,  // chance a response is `denied`
     parameter int unsigned MaxStall   = 3    // max random ready/response back-pressure, in cycles
   );
-    localparam int unsigned DataBytes = cfg.DataWidth;
 
     typedef tl_a_beat #(.cfg(cfg)) a_beat_t;
     typedef tl_d_beat #(.cfg(cfg)) d_beat_t;
@@ -390,11 +384,11 @@ package tl_test;
 
         repeat ($urandom_range(0, MaxStall)) drv.cycle_end();  // A back-pressure: a_ready stays low
         drv.recv_a(ab);
-        a_nb = tl_num_beats(a_opcode_has_data(ab.opcode), 32'(ab.size), DataBytes);
+        a_nb = tl_num_beats(a_opcode_has_data(ab.opcode), int'(ab.size), cfg.DataWidth);
         for (int unsigned i = 1; i < a_nb; i++) drv.recv_a(ab);  // consume remaining request beats
 
         dop  = a_to_d_opcode(ab.opcode);
-        d_nb = tl_num_beats(d_opcode_has_data(dop), 32'(ab.size), DataBytes);
+        d_nb = tl_num_beats(d_opcode_has_data(dop), int'(ab.size), cfg.DataWidth);
         deny = ($urandom_range(1, 100) <= DeniedPct);  // one decision for the whole burst (d_burst_const)
 
         repeat ($urandom_range(0, MaxStall)) drv.cycle_end();  // response latency: d_valid stays low

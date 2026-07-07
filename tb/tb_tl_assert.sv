@@ -35,7 +35,7 @@ module tl_burst_slave #(
   int unsigned              d_left_q;     // response beats still to send after the current one
 
   function automatic int unsigned resp_beats(a_opcode_e op, logic [cfg.SizeWidth-1:0] sz);
-    return tl_num_beats(d_opcode_has_data(a_to_d_opcode(op)), 32'(sz), ByteW);
+    return tl_num_beats(d_opcode_has_data(a_to_d_opcode(op)), int'(sz), ByteW);
   endfunction
 
   always_comb begin
@@ -60,7 +60,7 @@ module tl_burst_slave #(
           if (a_pending_q == 0) begin
             // first beat of a message
             automatic int unsigned a_nb =
-                tl_num_beats(a_opcode_has_data(req_i.a.opcode), 32'(req_i.a.size), ByteW);
+                tl_num_beats(a_opcode_has_data(req_i.a.opcode), int'(req_i.a.size), ByteW);
             op_q   <= req_i.a.opcode;
             size_q <= req_i.a.size;
             src_q  <= req_i.a.source;
@@ -117,7 +117,7 @@ module tl_bfm #(
 
   // Send a full request message (`a0` = constant control; data varies per beat).
   task automatic send_msg(input chan_a_t a0);
-    automatic int unsigned nb = tl_num_beats(a_opcode_has_data(a0.opcode), 32'(a0.size), ByteW);
+    automatic int unsigned nb = tl_num_beats(a_opcode_has_data(a0.opcode), int'(a0.size), ByteW);
     automatic chan_a_t a = a0;
     for (int unsigned i = 0; i < nb; i++) begin
       a.data     = a0.data + i;
@@ -132,7 +132,7 @@ module tl_bfm #(
 
   // Like send_msg but ILLEGALLY changes a control field (address) on the beats after the first.
   task automatic send_msg_bad_const(input chan_a_t a0);
-    automatic int unsigned nb = tl_num_beats(a_opcode_has_data(a0.opcode), 32'(a0.size), ByteW);
+    automatic int unsigned nb = tl_num_beats(a_opcode_has_data(a0.opcode), int'(a0.size), ByteW);
     automatic chan_a_t a;
     for (int unsigned i = 0; i < nb; i++) begin
       a         = a0;
