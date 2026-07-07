@@ -9,4 +9,4 @@ default:
 # Regenerate the slang-server build file list from Bender (local sources only, --no-deps).
 # Run after adding or removing sources in Bender.yml.
 slang-flist:
-    @bender script flist-plus {{flist_targets}} --no-deps >> {{slang_flist}}
+    @bender script flist-plus {{flist_targets}} --no-deps > {{slang_flist}}
