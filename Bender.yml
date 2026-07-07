@@ -22,9 +22,11 @@ sources:
   - target: test
     files:
       - test/tl_intf.sv
+      - test/tl_test.sv
       - test/tl_assert.sv
 
   # Local testbenches (top modules).
   - target: tb
     files:
       - tb/tb_tl_assert.sv
+      - tb/tb_tl_driver.sv
