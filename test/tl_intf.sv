@@ -1,5 +1,10 @@
+// TB-only TileLink interface. Carries a clock so a class-based `virtual`-interface driver can
+// synchronize to it (the AXI_BUS_DV idiom); synthesizable RTL stays struct-ported and is bridged to
+// this interface with the `TL_ASSIGN_*` macros in `assign.svh`.
 interface TileLink #(
   parameter tl_pkg::tl_cfg_t cfg = tl_pkg::TlDefaultCfg
+) (
+  input logic clk_i
 );
 
   tl_pkg::a_opcode_e a_opcode;
@@ -9,6 +14,7 @@ interface TileLink #(
   logic [cfg.AddrWidth-1:0] a_address;
   logic [cfg.DataWidth-1:0] a_mask;
   logic [cfg.DataWidth*8-1:0] a_data;
+  logic a_corrupt;
   logic a_valid;
   logic a_ready;
 
@@ -24,7 +30,7 @@ interface TileLink #(
   logic d_ready;
 
   modport Master (
-    output a_opcode, a_param, a_size, a_source, a_address, a_mask, a_data, a_valid,
+    output a_opcode, a_param, a_size, a_source, a_address, a_mask, a_data, a_corrupt, a_valid,
     input a_ready,
 
     input d_opcode, d_param, d_size, d_source, d_sink, d_denied, d_data, d_corrupt, d_valid,
@@ -32,7 +38,7 @@ interface TileLink #(
   );
 
   modport Slave (
-    input a_opcode, a_param, a_size, a_source, a_address, a_mask, a_data, a_valid,
+    input a_opcode, a_param, a_size, a_source, a_address, a_mask, a_data, a_corrupt, a_valid,
     output a_ready,
 
     output d_opcode, d_param, d_size, d_source, d_sink, d_denied, d_data, d_corrupt, d_valid,
@@ -40,7 +46,7 @@ interface TileLink #(
   );
 
   modport Monitor (
-    input a_opcode, a_param, a_size, a_source, a_address, a_mask, a_data, a_valid,
+    input a_opcode, a_param, a_size, a_source, a_address, a_mask, a_data, a_corrupt, a_valid,
     input a_ready,
 
     input d_opcode, d_param, d_size, d_source, d_sink, d_denied, d_data, d_corrupt, d_valid,
