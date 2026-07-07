@@ -171,10 +171,7 @@ endmodule
 module tb_tl_assert;
   import tl_pkg::*;
   localparam tl_cfg_t Cfg = '{DataWidth: 4, AddrWidth: 32, SizeWidth: 3, MstWidth: 2, SlvWidth: 1};
-  `TL_TYPEDEF_CHAN_A_T(tl, Cfg)
-  `TL_TYPEDEF_CHAN_D_T(tl, Cfg)
-  `TL_UL_TYPEDEF_REQ_T(tl, Cfg)
-  `TL_UL_TYPEDEF_RSP_T(tl, Cfg)
+  `TL_TYPEDEF_ALL(tl, Cfg)
 
   logic clk = 0, rst_n = 0, force_stall = 0;
   always #5 clk = ~clk;

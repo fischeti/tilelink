@@ -49,16 +49,22 @@
 `define TL_TYPEDEF_CHAN_A_T(prefix, cfg) typedef `TL_CHAN_A_T(cfg) prefix``_chan_a_t;
 `define TL_TYPEDEF_CHAN_D_T(prefix, cfg) typedef `TL_CHAN_D_T(cfg) prefix``_chan_d_t;
 
-`define TL_UL_TYPEDEF_REQ_T(prefix, cfg) \
+`define TL_TYPEDEF_REQ_T(prefix, cfg) \
   typedef struct packed { \
     prefix``_chan_a_t a; \
     logic a_valid; \
     logic d_ready; \
   } prefix``_req_t;
 
-`define TL_UL_TYPEDEF_RSP_T(prefix, cfg) \
+`define TL_TYPEDEF_RSP_T(prefix, cfg) \
   typedef struct packed { \
     prefix``_chan_d_t d; \
     logic d_valid; \
     logic a_ready; \
   } prefix``_rsp_t;
+
+`define TL_TYPEDEF_ALL(prefix, cfg) \
+  `TL_TYPEDEF_CHAN_A_T(prefix, cfg) \
+  `TL_TYPEDEF_CHAN_D_T(prefix, cfg) \
+  `TL_TYPEDEF_REQ_T(prefix, cfg) \
+  `TL_TYPEDEF_RSP_T(prefix, cfg)
