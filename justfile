@@ -16,7 +16,7 @@ sim_flags := "--binary --timing --assert -Wno-fatal -j 0 --quiet"
 sim_hooks := "--CFLAGS '-DVL_USER_FINISH -DVL_USER_STOP -DVL_USER_FATAL' tb/verilator_hooks.cpp"
 
 # The regression: every self-checking testbench top, run in order.
-tbs := "tb_tl_assert tb_tl_driver tb_tl_scoreboard"
+tbs := "tb_tl_assert tb_tl_driver tb_tl_scoreboard tb_tl_cut"
 
 # List available recipes.
 default:

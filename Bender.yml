@@ -15,6 +15,7 @@ sources:
   - target: rtl
     files:
       - rtl/tl_pkg.sv
+      - rtl/tl_cut.sv
 
   # Reusable verification IP
   - target: test
@@ -33,3 +34,4 @@ sources:
       - tb/tb_tl_assert.sv
       - tb/tb_tl_driver.sv
       - tb/tb_tl_scoreboard.sv
+      - tb/tb_tl_cut.sv
