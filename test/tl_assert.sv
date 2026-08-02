@@ -13,6 +13,15 @@
 module tl_assert #(
   parameter  tl_pkg::tl_cfg_t   cfg   = tl_pkg::TlDefaultCfg,
   parameter  tl_pkg::tl_level_e Level = tl_pkg::UH,
+  // Violations raise `$error`, which stops the simulation on the first one — the right default for
+  // a checker bound onto a DUT. Set `Fatal = 0` to only log and count them in `n_violations`: that
+  // is how this checker's own self-test drives deliberate violations and keeps running.
+  parameter  bit                Fatal = 1'b1,
+  // Optional styling for the non-fatal log line: `LogStyle` is emitted before the message and
+  // `LogReset` after it. Empty by default, so this checker prints plain text wherever it is reused;
+  // this repo's testbenches pass the macros from tb/include/log.svh to dim expected self-test noise.
+  parameter  string             LogStyle = "",
+  parameter  string             LogReset = "",
   localparam type               req_t = `TL_REQ_T(cfg),
   localparam type               rsp_t = `TL_RSP_T(cfg)
 ) (
@@ -49,9 +58,21 @@ module tl_assert #(
     return m;
   endfunction
 
+  // Every failing property reports through here, so `Fatal` governs all of them uniformly and a
+  // self-test can count violations instead of dying on the first one.
+  int unsigned n_violations = 0;
+
+  function automatic void violation(input string msg);
+    n_violations++;
+    if (Fatal) $error("[tl_assert] %s", msg);
+    // The style strings are passed as arguments — a concatenated format is not a string literal, so
+    // $display would print it as a bit vector instead of using it as a format.
+    else       $display("%s[tl_assert] %s%s", LogStyle, msg, LogReset);
+  endfunction
+
   `define TLA(__lbl, __prop, __msg) \
     __lbl: assert property (@(posedge clk_i) disable iff (!rst_ni) (__prop)) \
-      else $error("[tl_assert] %s", __msg);
+      else violation(__msg);
 
   // A-channel legality: each beat must be well-formed whenever presented (`a_valid`), accepted or not.
   `TLA(a_opcode_legal_c, a_valid |-> a_opcode_legal(tl_req_i.a.opcode, Level),
@@ -80,9 +101,9 @@ module tl_assert #(
 
   // Reset: valids must be low during reset.
   a_reset_valid_low: assert property (@(posedge clk_i) !rst_ni |-> !a_valid)
-    else $error("[tl_assert] a_valid high during reset");
+    else violation("a_valid high during reset");
   d_reset_valid_low: assert property (@(posedge clk_i) !rst_ni |-> !d_valid)
-    else $error("[tl_assert] d_valid high during reset");
+    else violation("d_valid high during reset");
 
   localparam type chan_a_t = `TL_CHAN_A_T(cfg);
   localparam type chan_d_t = `TL_CHAN_D_T(cfg);
@@ -102,7 +123,7 @@ module tl_assert #(
                                  tl_req_i.a.size    == a_fbeat_q.size   &&
                                  tl_req_i.a.source  == a_fbeat_q.source &&
                                  tl_req_i.a.address == a_fbeat_q.address))
-    else $error("[tl_assert] A burst control signals changed before the burst completed");
+    else violation("A burst control signals changed before the burst completed");
 
   d_burst_const: assert property (@(posedge clk_i) disable iff (!rst_ni)
     ((d_left_q != 0) && d_valid) |-> (tl_rsp_i.d.opcode == d_fbeat_q.opcode &&
@@ -111,7 +132,7 @@ module tl_assert #(
                                  tl_rsp_i.d.source == d_fbeat_q.source &&
                                  tl_rsp_i.d.sink   == d_fbeat_q.sink   &&
                                  tl_rsp_i.d.denied == d_fbeat_q.denied))
-    else $error("[tl_assert] D burst control signals changed before the burst completed");
+    else violation("D burst control signals changed before the burst completed");
 
   // Outstanding-request tracking, keyed by source. A source stays outstanding from the cycle its
   // request is accepted through the cycle its response completes (§6.4), so it may not be reused for a
@@ -130,7 +151,8 @@ module tl_assert #(
   d_resp_not_before_req: assert property (@(posedge clk_i) disable iff (!rst_ni)
     (d_valid && (d_left_q == 0)) |-> track_q[tl_rsp_i.d.source].valid ||
       (a_valid && (a_left_q == 0) && (tl_req_i.a.source == tl_rsp_i.d.source)))
-    else $error("[tl_assert] §4.2: D response for source %0d presented before its request", tl_rsp_i.d.source);
+    else violation($sformatf("§4.2: D response for source %0d presented before its request",
+                             tl_rsp_i.d.source));
 
   always_ff @(posedge clk_i or negedge rst_ni) begin
     if (!rst_ni) begin
@@ -153,7 +175,8 @@ module tl_assert #(
       if (a_hs) begin
         if (a_new) begin
           src_unique: assert (!track_q[a_src].valid)
-            else $error("[tl_assert] A source %0d reused while a response is still outstanding", a_src);
+            else violation($sformatf("A source %0d reused while a response is still outstanding",
+                                     a_src));
           if (a_nb > 1) begin
             a_left_q  <= a_nb - 1;
             a_fbeat_q <= tl_req_i.a;
@@ -173,12 +196,15 @@ module tl_assert #(
           automatic a_opcode_e                exp_op = outst ? track_q[d_src].opcode : tl_req_i.a.opcode;
           automatic logic [cfg.SizeWidth-1:0] exp_sz = outst ? track_q[d_src].size   : tl_req_i.a.size;
           resp_has_req: assert (outst || conc)
-            else $error("[tl_assert] D response for source %0d with no matching (accepted) request", d_src);
+            else violation($sformatf("D response for source %0d with no matching (accepted) request",
+                                     d_src));
           if (outst || conc) begin
             d_opcode_corresponds: assert (tl_rsp_i.d.opcode == a_to_d_opcode(exp_op))
-              else $error("[tl_assert] D opcode does not correspond to the request for source %0d", d_src);
+              else violation($sformatf("D opcode does not correspond to the request for source %0d",
+                                       d_src));
             d_size_corresponds: assert (tl_rsp_i.d.size == exp_sz)
-              else $error("[tl_assert] D size does not echo the request size for source %0d", d_src);
+              else violation($sformatf("D size does not echo the request size for source %0d",
+                                       d_src));
           end
           if (d_nb > 1) begin
             d_left_q  <= d_nb - 1;

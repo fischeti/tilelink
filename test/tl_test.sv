@@ -281,7 +281,10 @@ package tl_test;
     /// (Re)fill the source pool with IDs 0..NumSrc-1 (draining any stale entries first).
     function void init_src_pool();
       int unsigned s;
-      while (free_src.try_get(s) > 0) // drain any stale entries
+      // Drain any stale entries. The empty body is deliberate — the semicolon sits on its own line
+      // so the refill loop below can never be mistaken for this loop's body.
+      while (free_src.try_get(s) > 0)
+        ;
       for (int unsigned i = 0; i < NumSrc; i++) void'(free_src.try_put(i));  // unbounded: never fails
     endfunction
 
@@ -566,6 +569,12 @@ package tl_test;
     int unsigned n_beats  = 0;  // D beats checked
     int unsigned n_errors = 0;
 
+    // Optional styling for the mismatch lines below: `log_style` is emitted before each one and
+    // `log_reset` after it. Empty by default, so this VIP prints plain text wherever it is reused;
+    // this repo's testbenches set them from tb/include/log.svh to dim expected self-test noise.
+    string log_style = "";
+    string log_reset = "";
+
     function new(mailbox #(a_beat_t) a_mbx, mailbox #(d_beat_t) d_mbx);
       this.a_mbx = a_mbx;
       this.d_mbx = d_mbx;
@@ -599,19 +608,23 @@ package tl_test;
       n_beats++;
       if (d.opcode !== dop) begin
         n_errors++;
-        $display("[tl_scoreboard] ERROR: src %0d: D opcode %0d != expected %0d", a0.source, d.opcode, dop);
+        $display("%s[tl_scoreboard] ERROR: src %0d: D opcode %0d != expected %0d%s",
+                 log_style, a0.source, d.opcode, dop, log_reset);
       end
       if (d.size !== a0.size) begin
         n_errors++;
-        $display("[tl_scoreboard] ERROR: src %0d: D size %0d != request size %0d", a0.source, d.size, a0.size);
+        $display("%s[tl_scoreboard] ERROR: src %0d: D size %0d != request size %0d%s",
+                 log_style, a0.source, d.size, a0.size, log_reset);
       end
       if (d.source !== a0.source) begin
         n_errors++;
-        $display("[tl_scoreboard] ERROR: D source %0d != request source %0d", d.source, a0.source);
+        $display("%s[tl_scoreboard] ERROR: D source %0d != request source %0d%s",
+                 log_style, d.source, a0.source, log_reset);
       end
       if (d.denied !== 1'b0) begin
         n_errors++;
-        $display("[tl_scoreboard] ERROR: src %0d: unexpected denied response", a0.source);
+        $display("%s[tl_scoreboard] ERROR: src %0d: unexpected denied response%s",
+                 log_style, a0.source, log_reset);
       end
       // Data check for reads: compare only the request's active byte lanes.
       if (d_opcode_has_data(dop)) begin
@@ -621,8 +634,8 @@ package tl_test;
             logic [7:0] exp = rd(base + idx*ByteW + l);
             if (d.data[8*l +: 8] !== exp) begin
               n_errors++;
-              $display("[tl_scoreboard] ERROR: src %0d beat %0d lane %0d: read 0x%02x != expected 0x%02x",
-                     a0.source, idx, l, d.data[8*l +: 8], exp);
+              $display("%s[tl_scoreboard] ERROR: src %0d beat %0d lane %0d: read 0x%02x != expected 0x%02x%s",
+                       log_style, a0.source, idx, l, d.data[8*l +: 8], exp, log_reset);
             end
           end
       end
@@ -659,14 +672,8 @@ package tl_test;
       end
     endtask
 
-    function void report(input int unsigned expected_msgs);
-      $display("SCOREBOARD: checked %0d messages (%0d D beats), %0d errors", n_msgs, n_beats, n_errors);
-      if ((n_errors == 0) && (n_msgs == expected_msgs))
-        $display("SCOREBOARD RESULT: PASS - checked %0d messages, 0 errors", n_msgs);
-      else
-        $display("SCOREBOARD RESULT: FAIL - %0d errors, %0d/%0d messages checked",
-                 n_errors, n_msgs, expected_msgs);
-    endfunction
+    // No verdict function here on purpose: `n_msgs` / `n_beats` / `n_errors` are the raw counts, and
+    // the testbench turns them into a pass or fail through `tl_testcase`. One place decides.
   endclass
 
 endpackage

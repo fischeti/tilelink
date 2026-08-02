@@ -7,14 +7,17 @@
 //     stays protocol-legal.
 //   * The struct-ported `tl_assert` checker is bound onto the same bus by bridging the interface to
 //     `req_t`/`rsp_t` with the `TL_ASSIGN_TO_*` macros from assign.svh. On legal traffic it stays
-//     silent; the `+NEGALIGN` phase drives one misaligned Get to prove the whole path still fires.
-// Run via tb/run_tl_driver.sh.
+//     silent; a final phase drives one misaligned Get to prove the whole path still fires.
+// Both phases run in this one simulation and report through `tl_testcase`, so the run exits non-zero
+// if either fails. The checker uses `Fatal = 0` so the deliberate violation is counted, not fatal.
 `include "tilelink/typedef.svh"
 `include "tilelink/assign.svh"
+`include "log.svh"
 
 module tb_tl_driver;
   import tl_pkg::*;
   import tl_test::*;
+  import tl_tb::tl_testcase;
 
   localparam tl_cfg_t Cfg = '{DataWidth: 4, AddrWidth: 32, SizeWidth: 3, MstWidth: 2, SlvWidth: 1};
   `TL_TYPEDEF_ALL(tl, Cfg)
@@ -36,7 +39,8 @@ module tb_tl_driver;
   `TL_ASSIGN_TO_REQ(mon_req, bus)
   `TL_ASSIGN_TO_RESP(mon_rsp, bus)
 
-  tl_assert #(.cfg(Cfg), .Level(UH)) i_chk (
+  // Fatal(0): the negative phase violates the protocol on purpose and the TB inspects the count.
+  tl_assert #(.cfg(Cfg), .Level(UH), .Fatal(1'b0), .LogStyle(`TL_DIM), .LogReset(`TL_RST)) i_chk (
     .clk_i(clk), .rst_ni(rst_n), .tl_req_i(mon_req), .tl_rsp_i(mon_rsp));
 
   // MstWidth=2 -> 4 source IDs, so up to 4 messages may be in flight; the slave answers out of order.
@@ -44,10 +48,17 @@ module tb_tl_driver;
   typedef tl_rand_slave  #(.cfg(Cfg), .TA(TA), .TT(TT), .MaxOutstanding(4), .OutOfOrder(1)) slave_t;
   typedef tl_a_beat #(.cfg(Cfg)) a_beat_t;
 
-  master_t mst;
-  slave_t  slv;
+  master_t    mst;
+  slave_t     slv;
+  tl_testcase tc;
+
+  localparam int unsigned NTxn = 200;
 
   initial begin
+    automatic a_beat_t bad;
+    automatic int unsigned n_after_pos;
+
+    tc  = new("tb_tl_driver");
     mst = new(bus);
     slv = new(bus);
     mst.reset();
@@ -61,31 +72,32 @@ module tb_tl_driver;
       slv.run();  // serve responses forever
     join_none
 
-    // ---- positive phase: legal random traffic, checker must stay silent ----
-    mst.run(200);
-    $display("TB_TL_DRIVER: positive random phase done (200 msgs), no violations expected");
-
-    // ---- negative phase (plusarg): one illegal beat, checker must fire ----
-    if ($test$plusargs("NEGALIGN")) begin
-      automatic a_beat_t bad = new;
-      bad.opcode  = Get;
-      bad.size    = 3'd2;             // 4-byte access...
-      bad.source  = 2'd1;
-      bad.address = 32'h0000_0042;    // ...at a non-4-aligned address -> a_addr_aligned must fire
-      bad.mask    = 4'b1100;          // natural mask for off=2, so only alignment is wrong
-      $display("TB_TL_DRIVER: NEGALIGN - injecting misaligned Get (addr 0x42, size 2)");
-      mst.send_directed(bad);
-    end
-
+    // ---- positive: legal random traffic, checker must stay silent ----
+    mst.run(NTxn);
     repeat (10) @(posedge clk);
-    $display("TB_TL_DRIVER: done");
-    $finish;
+    tc.check(i_chk.n_violations == 0,
+             $sformatf("%0d legal random TL-UH messages -> checker silent", NTxn),
+             $sformatf("%0d violations", i_chk.n_violations));
+    n_after_pos = i_chk.n_violations;
+
+    // ---- negative: one illegal beat must travel driver -> interface -> checker ----
+    bad         = new;
+    bad.opcode  = Get;
+    bad.size    = 3'd2;             // 4-byte access...
+    bad.source  = 2'd1;
+    bad.address = 32'h0000_0042;    // ...at a non-4-aligned address -> a_addr_aligned must fire
+    bad.mask    = 4'b1100;          // natural mask for off=2, so only alignment is wrong
+    mst.send_directed(bad);
+    repeat (10) @(posedge clk);
+    tc.check(i_chk.n_violations > n_after_pos,
+             "misaligned Get (addr 0x42, size 2) -> a_addr_aligned fires");
+
+    tc.finish();
   end
 
-  // Safety timeout.
+  // Safety timeout — always a failure, never a silent pass.
   initial begin
     #500us;
-    $display("TB_TL_DRIVER: TIMEOUT");
-    $finish;
+    tc.abort("timeout");
   end
 endmodule

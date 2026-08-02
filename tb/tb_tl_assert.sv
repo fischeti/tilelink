@@ -1,14 +1,18 @@
-// Smoke testbench for the tl_assert protocol checker.
+// Self-test for the tl_assert protocol checker. Every phase runs in this one simulation and reports
+// its own verdict through `tl_testcase`; the run exits non-zero if any phase fails.
 //   * Positive phase : legal single-beat + burst traffic, plus legal valid-drop / payload-change
 //                      while stalled -> the checker must stay silent.
-//   * Negative phases (plusargs): +NEGALIGN misaligned Get; +NEGBURST control changed mid-burst;
-//                      +NEGSRCREUSE same-cycle source reuse -> the checker must fire.
-// Run via test/run_tl_assert.sh.
+//   * Negative phases: misaligned Get, control changed mid-burst, same-cycle source reuse, and a D
+//                      response with no request -> the checker must fire for each.
+// The checker is instantiated with `Fatal = 0` so a deliberate violation only logs and bumps
+// `n_violations` instead of stopping the simulation, which is what lets the negative phases run
+// back to back. The bus is reset between phases so each one starts from a clean checker state.
 //
 // The master BFM holds d_ready high continuously (a persistent response drain). The slave handles
 // one operation at a time, so each send_msg naturally blocks on a_ready until the slave is free —
 // this fully serializes transactions without any per-op fork/join.
 `include "tilelink/typedef.svh"
+`include "log.svh"
 
 // Protocol-compliant slave supporting single- and multi-beat requests/responses, 1 op at a time.
 // `stall_i` forces a_ready low to let the TB exercise legal-but-unaccepted A beats.
@@ -170,6 +174,7 @@ endmodule
 
 module tb_tl_assert;
   import tl_pkg::*;
+  import tl_tb::tl_testcase;
   localparam tl_cfg_t Cfg = '{DataWidth: 4, AddrWidth: 32, SizeWidth: 3, MstWidth: 2, SlvWidth: 1};
   `TL_TYPEDEF_ALL(tl, Cfg)
 
@@ -189,7 +194,9 @@ module tb_tl_assert;
     .clk_i(clk), .rst_ni(rst_n), .req_o(req_bfm), .rsp_i(rsp_slave));
 
   // Checker instantiated directly on the bus nets (see Phase-1 notes on `bind` under Verilator).
-  tl_assert #(.cfg(Cfg), .Level(UH)) i_tl_assert (
+  // Fatal(0): this TB deliberately violates the protocol and inspects `n_violations` itself.
+  tl_assert #(.cfg(Cfg), .Level(UH), .Fatal(1'b0), .LogStyle(`TL_DIM), .LogReset(`TL_RST))
+      i_tl_assert (
     .clk_i(clk), .rst_ni(rst_n), .tl_req_i(req), .tl_rsp_i(rsp));
 
   function automatic logic [Cfg.DataWidth-1:0] mk_mask(logic [2:0] size, logic [31:0] addr);
@@ -234,14 +241,40 @@ module tb_tl_assert;
     i_bfm.send_msg(mk_put(addr, size, source));
   endtask
 
-  initial begin
-    i_bfm.reset();
-    rst_n = 0;
-    repeat (3) @(posedge clk);
-    rst_n = 1;
-    @(posedge clk);
+  tl_testcase tc;
 
-    // ---- corrected semantics: legal valid-drop / payload-change while stalled ----
+  // Violations counted up to the end of the previous phase, so each phase reads a delta.
+  int unsigned n_seen = 0;
+
+  // Did the checker fire since the last call? Consumes the count either way, so a phase never
+  // inherits the violations of the one before it.
+  function automatic bit fired();
+    automatic bit f = (i_tl_assert.n_violations > n_seen);
+    n_seen = i_tl_assert.n_violations;
+    return f;
+  endfunction
+
+  // Return the bus to idle and pulse reset, so the checker's outstanding-source tracker and burst
+  // FSMs start each phase clean. Everything is driven low before reset to keep `*_reset_valid_low`
+  // happy.
+  task automatic phase_reset();
+    use_direct  = 1'b0;
+    req_direct  = '0;
+    rsp_direct  = '0;
+    force_stall = 1'b0;
+    i_bfm.reset();
+    rst_n = 1'b0;
+    repeat (3) @(posedge clk);
+    rst_n = 1'b1;
+    @(posedge clk);
+    void'(fired());  // discard anything the transition itself produced
+  endtask
+
+  initial begin
+    tc = new("tb_tl_assert");
+    phase_reset();
+
+    // ---- positive: legal valid-drop / payload-change while stalled, then real traffic ----
     force_stall = 1'b1;
     @(posedge clk);
     i_bfm.present_then_abort(mk_get(32'h0000_0040, 3'd2, 2'd1));
@@ -249,78 +282,80 @@ module tb_tl_assert;
                                  mk_put(32'h0000_0014, 3'd2, 2'd2));
     force_stall = 1'b0;
     @(posedge clk);
-    $display("TL_ASSERT SMOKE: valid-drop / payload-change while stalled - no violations");
 
-    // ---- positive phase: single-beat traffic ----
     do_get(32'h0000_0040, 3'd2, 2'd1);  // aligned word Get
     do_put(32'h0000_0044, 3'd2, 2'd2);  // aligned word PutFullData
     do_get(32'h0000_0011, 3'd0, 2'd3);  // single-byte Get, lane 1
 
-    // ---- positive phase: bursts (bus is 4 bytes) ----
     do_put(32'h0000_0080, 3'd3, 2'd1);  // 8-byte Put   -> 2-beat A burst -> AccessAck
     do_get(32'h0000_0080, 3'd3, 2'd2);  // 8-byte Get   -> 2-beat AccessAckData burst
     do_put(32'h0000_0100, 3'd4, 2'd1);  // 16-byte Put  -> 4-beat A burst
     do_get(32'h0000_0100, 3'd4, 2'd3);  // 16-byte Get  -> 4-beat AccessAckData burst
     repeat (8) @(posedge clk);          // let the last response drain
-    $display("TL_ASSERT SMOKE: positive phase done, no violations");
+    tc.check(!fired(), "legal traffic: single beats, bursts, stalled valid-drop -> silent");
 
-    // ---- negative phases (one selected per run) ----
-    if ($test$plusargs("NEGALIGN")) begin
-      $display("TL_ASSERT SMOKE: NEGALIGN - injecting a misaligned Get (addr 0x42, size 2)");
-      do_get(32'h0000_0042, 3'd2, 2'd1);            // a_addr_aligned must fire
-    end
-    if ($test$plusargs("NEGBURST")) begin
-      $display("TL_ASSERT SMOKE: NEGBURST - changing A control mid-burst");
-      i_bfm.send_msg_bad_const(mk_put(32'h0000_0100, 3'd4, 2'd1));  // a_burst_const must fire
-    end
-    if ($test$plusargs("NEGSRCREUSE")) begin
-      $display("TL_ASSERT SMOKE: NEGSRCREUSE - reusing source on the response cycle");
-      use_direct         = 1'b1;
-      req_direct         = '0;
-      rsp_direct         = '0;
-      req_direct.d_ready = 1'b1;
+    // ---- negative: a misaligned Get must trip a_addr_aligned ----
+    phase_reset();
+    do_get(32'h0000_0042, 3'd2, 2'd1);
+    repeat (4) @(posedge clk);
+    tc.check(fired(), "misaligned Get (addr 0x42, size 2) -> a_addr_aligned fires");
 
-      req_direct.a       = mk_get(32'h0000_0200, 3'd2, 2'd1);
-      req_direct.a_valid = 1'b1;
-      rsp_direct.a_ready = 1'b1;
-      @(posedge clk);
+    // ---- negative: changing A control mid-burst must trip a_burst_const ----
+    phase_reset();
+    i_bfm.send_msg_bad_const(mk_put(32'h0000_0100, 3'd4, 2'd1));
+    repeat (4) @(posedge clk);
+    tc.check(fired(), "A control changed mid-burst -> a_burst_const fires");
 
-      req_direct.a        = mk_get(32'h0000_0204, 3'd2, 2'd1);
-      req_direct.a_valid  = 1'b1;
-      rsp_direct.a_ready  = 1'b1;
-      rsp_direct.d_valid  = 1'b1;
-      rsp_direct.d        = '0;
-      rsp_direct.d.opcode = AccessAckData;
-      rsp_direct.d.size   = 3'd2;
-      rsp_direct.d.source = 2'd1;
-      @(posedge clk);  // src_unique must fire
-    end
-    if ($test$plusargs("NEGRESPNOREQ")) begin
-      // §4.2: present a D response first beat with NO matching request (and d_ready LOW, so it is
-      // only *valid*, never accepted). The valid-level `d_resp_not_before_req` must still fire — the
-      // old handshake-level check would have missed this.
-      $display("TL_ASSERT SMOKE: NEGRESPNOREQ - D response valid with no request (d_ready low)");
-      use_direct          = 1'b1;
-      req_direct          = '0;
-      rsp_direct          = '0;
-      req_direct.d_ready  = 1'b0;              // do not accept -> pure valid-level violation
-      rsp_direct.d_valid  = 1'b1;
-      rsp_direct.d        = '0;
-      rsp_direct.d.opcode = AccessAckData;
-      rsp_direct.d.size   = 3'd2;
-      rsp_direct.d.source = 2'd1;
-      @(posedge clk);  // d_resp_not_before_req must fire
-    end
+    // ---- negative: reusing a source on its response cycle must trip src_unique ----
+    phase_reset();
+    use_direct         = 1'b1;
+    req_direct         = '0;
+    rsp_direct         = '0;
+    req_direct.d_ready = 1'b1;
 
-    repeat (5) @(posedge clk);
-    $display("TL_ASSERT SMOKE: done");
-    $finish;
+    req_direct.a       = mk_get(32'h0000_0200, 3'd2, 2'd1);
+    req_direct.a_valid = 1'b1;
+    rsp_direct.a_ready = 1'b1;
+    @(posedge clk);
+
+    req_direct.a        = mk_get(32'h0000_0204, 3'd2, 2'd1);
+    req_direct.a_valid  = 1'b1;
+    rsp_direct.a_ready  = 1'b1;
+    rsp_direct.d_valid  = 1'b1;
+    rsp_direct.d        = '0;
+    rsp_direct.d.opcode = AccessAckData;
+    rsp_direct.d.size   = 3'd2;
+    rsp_direct.d.source = 2'd1;
+    @(posedge clk);
+    tc.check(fired(), "source reused while outstanding -> src_unique fires");
+
+    // ---- negative: §4.2 — a D response first beat with NO matching request, and d_ready LOW so it
+    // is only *valid*, never accepted. The valid-level check must still fire; the old
+    // handshake-level one would have missed this. ----
+    phase_reset();
+    use_direct          = 1'b1;
+    req_direct          = '0;
+    rsp_direct          = '0;
+    req_direct.d_ready  = 1'b0;
+    rsp_direct.d_valid  = 1'b1;
+    rsp_direct.d        = '0;
+    rsp_direct.d.opcode = AccessAckData;
+    rsp_direct.d.size   = 3'd2;
+    rsp_direct.d.source = 2'd1;
+    repeat (4) @(posedge clk);
+    tc.check(fired(), "D response with no request -> d_resp_not_before_req fires");
+
+    // Reset before finishing: the last phase leaves an illegal response asserted, and the checker
+    // would otherwise keep reporting it around the summary line. `phase_reset` idles the bus and
+    // holds `rst_ni` low, which disables the properties while everything settles.
+    phase_reset();
+
+    tc.finish();
   end
 
-  // Safety timeout.
+  // Safety timeout — always a failure, never a silent pass.
   initial begin
-    #10000;
-    $display("TL_ASSERT SMOKE: TIMEOUT");
-    $finish;
+    #100us;
+    tc.abort("timeout");
   end
 endmodule

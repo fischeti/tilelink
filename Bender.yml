@@ -16,9 +16,7 @@ sources:
     files:
       - rtl/tl_pkg.sv
 
-  # Reusable verification IP: TB-only interface + protocol checker (later: drivers,
-  # sim memory, comparators). Grouped under `simulation` so downstream projects can
-  # reuse it without pulling in our local testbenches.
+  # Reusable verification IP
   - target: test
     files:
       - test/tl_intf.sv
@@ -26,9 +24,12 @@ sources:
       - test/tl_assert.sv
       - test/tl_sim_mem.sv
 
-  # Local testbenches (top modules).
+  # Local testbenches (top modules) plus the TB-only helpers they share.
   - target: tb
+    include_dirs:
+      - tb/include
     files:
+      - tb/tl_tb_pkg.sv
       - tb/tb_tl_assert.sv
       - tb/tb_tl_driver.sv
       - tb/tb_tl_scoreboard.sv

@@ -15,8 +15,9 @@
 // beats are accepted (S_REQ) before any D beat is driven (S_RESP), mirroring the single-outstanding
 // tl_rand_master.
 //
-// `+INJECT` self-test hook: corrupts (bitwise-inverts) the data of the *first* read response beat so a
-// paired scoreboard is proven to actually catch a data mismatch. Off by default.
+// `inject_i` self-test hook: while high, corrupts (bitwise-inverts) the data of the *next* read
+// response beat — once — so a paired scoreboard is proven to actually catch a data mismatch. Tie it
+// low in normal use; a testbench raises it for one deliberate phase.
 
 `include "tilelink/typedef.svh"
 `include "common_cells/registers.svh"
@@ -28,6 +29,7 @@ module tl_sim_mem #(
 ) (
   input  logic clk_i,
   input  logic rst_ni,
+  input  logic inject_i,  // self-test hook, see header; tie low in normal use
   input  req_t req_i,
   output rsp_t rsp_o
 );
@@ -41,10 +43,6 @@ module tl_sim_mem #(
     return mem.exists(a) ? mem[a] : 8'h00;
   endfunction
 
-  // Self-test error-injection hook (see header).
-  bit inject;
-  initial inject = $test$plusargs("INJECT");
-
   // One message at a time: accept all A beats (S_REQ), then drive all D beats (S_RESP).
   typedef enum logic {S_REQ, S_RESP} st_e;
   st_e         st_d,       st_q;
@@ -57,7 +55,7 @@ module tl_sim_mem #(
   int unsigned a_cnt_d,    a_cnt_q;     // A beats accepted so far
   int unsigned dnb_d,      dnb_q;       // total D beats to send
   int unsigned d_cnt_d,    d_cnt_q;     // D beats sent so far
-  logic        injected_d, injected_q;  // one-shot: the +INJECT corruption has fired
+  logic        injected_d, injected_q;  // one-shot: the inject_i corruption has fired
 
   // Per-beat request fields: taken from the first A beat, held for the rest of the message so
   // multi-beat writes keep using the opening beat's opcode/size/base. `a_ack` is the A handshake.
@@ -85,7 +83,7 @@ module tl_sim_mem #(
       rsp_o.d.denied  = denied_q;
       rsp_o.d.corrupt = denied_q && d_opcode_has_data(dop);
       if (d_opcode_has_data(dop) && !denied_q) begin
-        automatic bit corrupt_beat = inject && !injected_q && (d_cnt_q == 0);
+        automatic bit corrupt_beat = inject_i && !injected_q && (d_cnt_q == 0);
         for (int unsigned b = 0; b < ByteW; b++) begin
           automatic logic [7:0] v = rd_byte(base_q + d_cnt_q*ByteW + b);
           rsp_o.d.data[8*b +: 8] = corrupt_beat ? ~v : v;  // inject: invert first read beat
@@ -132,7 +130,7 @@ module tl_sim_mem #(
         end
       end
       S_RESP: if (req_i.d_ready) begin
-        if (inject && !injected_q && d_opcode_has_data(a_to_d_opcode(op_q)) && !denied_q && (d_cnt_q == 0)) begin
+        if (inject_i && !injected_q && d_opcode_has_data(a_to_d_opcode(op_q)) && !denied_q && (d_cnt_q == 0)) begin
           injected_d = 1'b1;  // the corrupted first read beat was just accepted
         end
         if (d_cnt_q + 1 == dnb_q) begin
