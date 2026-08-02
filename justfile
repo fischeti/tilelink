@@ -1,6 +1,8 @@
-# Bender targets that make up the local design (no external dependencies).
-flist_targets := "-t rtl -t test -t tb"
-flist         := ".slang/tilelink.f"
+# Bender targets making up the design, dependencies included. `test` and `tb` are **scoped to this
+# package** (`tilelink:test`), because those names mean something else in a dependency
+flist_targets := "-t rtl -t tilelink:test -t tilelink:tb -t tech_cells_generic_exclude_deprecated"
+
+flist := ".slang/tilelink.f"
 
 # Per-testbench Verilator artefacts land in build/<top>/.
 build_dir := "build"
@@ -22,18 +24,21 @@ default:
 
 # Regenerate the Bender file list shared by the linters and the simulation builds.
 flist:
-    @bender script flist-plus {{flist_targets}} --only-includes > {{flist}}
-    @bender script flist-plus {{flist_targets}} --no-deps >> {{flist}}
+    @bender script flist-plus {{flist_targets}} > {{flist}}
 
-# Lint all sources with slang (fast syntax/semantic check, no hierarchy elaboration).
+# Lint this project's sources with slang (fast syntax/semantic check, no hierarchy elaboration).
 lint-slang: flist
-    slang --lint-only -f {{flist}}
+    slang --lint-only -f {{flist}} --suppress-warnings {{justfile_directory()}}/.bender
 
-# -Wno-MULTITOP: tb/ intentionally holds multiple independent, self-contained top modules.
-
-# Lint all sources with verilator (elaborates hierarchy, catches synthesis-relevant issues).
+# Lint this project's sources with verilator.
 lint-verilator: flist
-    verilator --lint-only -Wno-MULTITOP -F {{flist}}
+    #!/usr/bin/env bash
+    set -uo pipefail
+    rc=0
+    for tb in {{tbs}}; do
+      verilator --lint-only --top-module "$tb" lint/deps.vlt -F {{flist}} || rc=1
+    done
+    exit $rc
 
 # Run both linters.
 lint: lint-slang lint-verilator
