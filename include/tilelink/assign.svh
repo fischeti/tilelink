@@ -69,4 +69,4 @@
   assign rsp.d_valid = tl.d_valid;           \
   assign rsp.a_ready = tl.a_ready;
 
-`endif
+`endif // TILELINK_ASSIGN_SVH_

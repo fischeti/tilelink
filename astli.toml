@@ -9,6 +9,11 @@ default-top = "tb_tl_cut"
 [features]
 vip = { sources = ["test/**"] }
 
+# Every finding fails lint. `explicit-begin` would also require `begin`/`end` around one-line bodies.
+[lint]
+deny = ["suspicious", "lowrisc", "restriction"]
+allow = ["explicit-begin"]
+
 [profile.dev]
 trace = false
 
