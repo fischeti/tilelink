@@ -1,4 +1,4 @@
-// Helpers for this repo's testbenches. Not exported with the VIP in `test/`.
+// Helpers for this repo's testbenches. Not exported with the VIP in `dv/`.
 
 `include "log.svh"
 

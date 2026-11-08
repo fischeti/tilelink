@@ -1,4 +1,4 @@
-// ANSI colors for testbench output. Not exported, so the VIP in `test/` must not include it.
+// ANSI colors for testbench output. Not exported, so the VIP in `dv/` must not include it.
 // Set the macros to "" for plain logs.
 
 `ifndef TILELINK_TB_LOG_SVH_

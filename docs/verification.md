@@ -23,12 +23,12 @@ scope. The checker and the random master take the conformance level as a paramet
 
 | Layer | File | What it does |
 |---|---|---|
-| Checker | `test/tl_assert.sv` | Protocol checker with struct ports, for binding onto a DUT |
-| DV package | `test/tl_test.sv` | Beat classes, driver, random master and slave, monitor, scoreboard |
-| Memory model | `test/tl_sim_mem.sv` | Memory slave for end-to-end data checks |
-| TB interface | `test/tl_if.sv` | `tl_if` interface for the class-based driver |
+| Checker | `dv/tl_assert.sv` | Protocol checker with struct ports, for binding onto a DUT |
+| DV package | `dv/tl_test_pkg.sv` | Beat classes, driver, random master and slave, monitor, scoreboard |
+| Memory model | `dv/tl_sim_mem.sv` | Memory slave for end-to-end data checks |
+| TB interface | `dv/tl_if.sv` | `tl_if` interface for the class-based driver |
 
-The files in `test/` belong to the `vip` feature. A downstream package gets them with
+The files in `dv/` belong to the `vip` feature. A downstream package gets them with
 `astli add <url> --features vip`.
 
 ### Checker rules
@@ -84,8 +84,8 @@ Not checked yet: `param` values.
 astli.toml         package, `vip` feature, build profiles
 include/tilelink/  typedef.svh, assign.svh
 rtl/               tl_pkg.sv, tl_cut.sv
-test/              reusable VIP (feature `vip`)
-tb/                this repo's testbenches (`dev`, not exported)
+dv/                reusable VIP (feature `vip`)
+test/              this repo's testbenches (`dev`, not exported)
   log.svh          ANSI colors; the VIP must not include it
   tl_tb_pkg.sv     tl_testcase: records checks, sets the exit code
 ```
@@ -99,8 +99,8 @@ just lint                    # astli fmt --check, lint, check
 just fmt                     # astli fmt
 ```
 
-Run these from the package root: the Verilator args in `astli.toml` (`tb/verilator_hooks.cpp`,
-`-Itb`) are relative paths. Builds go to `.astli/build/`.
+Run these from the package root: the Verilator args in `astli.toml` (`test/verilator_hooks.cpp`,
+`-Itest`) are relative paths. Builds go to `.astli/build/`.
 
 Each testbench runs all its phases, including the ones that inject errors, in one simulation and
 reports them through `tl_tb_pkg::tl_testcase`. A timeout is a failure. To let error phases run,

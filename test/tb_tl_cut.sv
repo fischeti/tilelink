@@ -10,7 +10,7 @@
 
 module tb_tl_cut;
   import tl_pkg::*;
-  import tl_test::*;
+  import tl_test_pkg::*;
   import tl_tb_pkg::tl_testcase;
 
   localparam tl_cfg_t Cfg = '{DataWidth: 4, AddrWidth: 32, SizeWidth: 3, MstWidth: 2, SlvWidth: 1};

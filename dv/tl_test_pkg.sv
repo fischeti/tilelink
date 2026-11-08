@@ -9,7 +9,7 @@
 
 `include "tilelink/typedef.svh"
 
-package tl_test;
+package tl_test_pkg;
 
   import tl_pkg::*;
 

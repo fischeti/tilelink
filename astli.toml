@@ -1,13 +1,13 @@
 [package]
 name = "tilelink"
-sources = ["rtl", "include", "test", "tb"]
+sources = ["rtl", "include", "dv", "test"]
 include-dirs = ["include"]
-dev = ["tb/**"]
+dev = ["test/**"]
 default-top = "tb_tl_cut"
 
 # Verification IP for downstream testbenches: `features = ["vip"]`.
 [features]
-vip = { sources = ["test/**"] }
+vip = { sources = ["dv/**"] }
 
 # Every finding fails lint. `explicit-begin` would also require `begin`/`end` around one-line bodies.
 [lint]
@@ -18,12 +18,12 @@ allow = ["explicit-begin"]
 trace = false
 
 # Quieter $finish/$stop/$fatal handlers; the testbenches print their own result.
-# `-Itb`: Verilator does not get the includer's directory (fischeti/astli#289).
+# `-Itest`: Verilator does not get the includer's directory (fischeti/astli#289).
 [profile.dev.verilator]
-args = ["-CFLAGS", "-DVL_USER_FINISH -DVL_USER_STOP -DVL_USER_FATAL", "tb/verilator_hooks.cpp", "-Itb"]
+args = ["-CFLAGS", "-DVL_USER_FINISH -DVL_USER_STOP -DVL_USER_FATAL", "test/verilator_hooks.cpp", "-Itest"]
 
 [profile.release.verilator]
-args = ["-CFLAGS", "-DVL_USER_FINISH -DVL_USER_STOP -DVL_USER_FATAL", "tb/verilator_hooks.cpp", "-Itb"]
+args = ["-CFLAGS", "-DVL_USER_FINISH -DVL_USER_STOP -DVL_USER_FATAL", "test/verilator_hooks.cpp", "-Itest"]
 
 [dependencies]
 common_cells = { git = "https://github.com/pulp-platform/common_cells.git", version = "2.0.0-beta.3" }
