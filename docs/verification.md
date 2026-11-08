@@ -132,6 +132,7 @@ and flipping a data bit fails the scoreboard.
 
 ## References
 
-- TileLink spec 1.9.3 (`.references/tilelink_spec_1.9.3.pdf`)
+- TileLink spec 1.9.3 (`.references/tilelink_spec_1.9.3.pdf`, Markdown copy in
+  `.references/tilelink_spec_1.9.3.md`)
 - PULP `axi_test.sv` (driver idiom) and `axi_chan_compare.sv`
 - OpenTitan `tlul_assert.sv`
