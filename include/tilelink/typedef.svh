@@ -1,16 +1,9 @@
-// TileLink struct type helpers.
+// TileLink struct type macros.
 //
-// Two flavours, sharing one source of truth for the field lists:
-//   * `TL_CHAN_*_T(cfg)` / `TL_*_T(cfg)` expand to an *anonymous* packed struct type-expression,
-//     usable anywhere a type is expected (port declarations, `localparam type`, ...). This lets a
-//     module derive its port types from `cfg` alone — no redundant `req_t`/`rsp_t` parameters.
-//   * `TL_TYPEDEF_*` wrap those into named typedefs for use in ordinary declarations.
-//
-// The per-field type-expression macros (`TL_ADDR_T`, ...) are the atomic width source of truth: the
-// structs below, the DV beat classes, and any width-cast in the DV layer all expand the same macro,
-// so a field's width is written exactly once.
+// `TL_*_T(cfg)` expand to anonymous struct types, so a module can derive its port types from `cfg`.
+// `TL_TYPEDEF_*` wrap them in named typedefs. Field widths are defined once, in the per-field macros.
 
-// ---- per-field type-expression macros (atomic width source of truth) ----
+// ---- per-field types ----
 `define TL_SIZE_T(cfg)   logic [cfg.SizeWidth-1:0]
 `define TL_SOURCE_T(cfg) logic [cfg.MstWidth-1:0]
 `define TL_SINK_T(cfg)   logic [cfg.SlvWidth-1:0]
@@ -18,7 +11,7 @@
 `define TL_MASK_T(cfg)   logic [cfg.DataWidth-1:0]
 `define TL_DATA_T(cfg)   logic [cfg.DataWidth*8-1:0]
 
-// ---- anonymous type-expression macros (the primitives) ----
+// ---- anonymous struct types ----
 `define TL_CHAN_A_T(cfg) \
   struct packed { \
     tl_pkg::a_opcode_e opcode;  \
@@ -57,15 +50,10 @@
     logic             a_ready; \
   }
 
-// ---- named typedef wrappers (built on the primitives above) ----
-// Named per-field types for fixed-config RTL/TB use. `__TL_TYPEDEF_FIELDS` prepends `pfx` verbatim;
-// the two public forms supply either `prefix_` (bare prefix + separator, as elsewhere in this file)
-// or nothing — SV has no way to make a single macro drop the separator on an empty prefix, so it is
-// split rather than conditionalized:
-//   `TL_TYPEDEF_FIELDS_T(tl, cfg)`   -> tl_addr_t, tl_size_t, ...
-//   `TL_TYPEDEF_FIELDS_ANON_T(cfg)`  -> addr_t, size_t, ...   (for prefix-less scopes, e.g. DV classes)
-// The anonymous struct macros and generic DV classes can't consume prefixed names, so these are a
-// convenience layer, not the source of truth (which stays the `TL_*_T` type-expression macros).
+// ---- named typedefs ----
+// SV macros cannot drop the `_` separator for an empty prefix, so there are two forms:
+//   `TL_TYPEDEF_FIELDS_T(tl, cfg)`  -> tl_addr_t, tl_size_t, ...
+//   `TL_TYPEDEF_FIELDS_ANON_T(cfg)` -> addr_t, size_t, ...  (for DV classes)
 `define __TL_TYPEDEF_FIELDS(pfx, cfg)     \
   typedef `TL_ADDR_T(cfg)   pfx``addr_t;   \
   typedef `TL_SIZE_T(cfg)   pfx``size_t;   \

@@ -1,14 +1,6 @@
-// Quiet replacements for Verilator's default $finish / $stop / $fatal reporting.
-//
-// The testbenches print their own verdict (see `tl_test::tl_testcase`) and signal it through the
-// exit status, so the runtime should add nothing at all on success and exactly one line on failure.
-// The defaults instead print "- <file>:<line>: Verilog $finish", a four-line simulation report, and
-// a "%Fatal ... / %Error ... $stop / Aborting..." block that reports a deliberate `$fatal` as an
-// "Assertion failed" inside tl_test.sv, which is more confusing than helpful.
-//
-// Verilator looks for VL_USER_FINISH / VL_USER_STOP / VL_USER_FATAL to suppress its own definitions;
-// the justfile defines all three and compiles this file in. Behaviour is otherwise identical to the
-// defaults in verilated.cpp: the same context flags are set and a fatal still exits non-zero.
+// Quieter replacements for Verilator's $finish / $stop / $fatal handlers. The testbenches print
+// their own result, so these print nothing extra and only set the exit code. Enabled by the
+// VL_USER_* defines in the justfile.
 
 #include "verilated.h"
 
@@ -19,10 +11,9 @@ void vl_finish(const char* /*filename*/, int /*linenum*/, const char* /*hier*/) 
     Verilated::threadContextp()->gotFinish(true);
 }
 
-// Reached after a failed assertion or a `$fatal`, both of which have already printed their own
-// message, so this only has to terminate with a non-zero status.
+// Called after a failed assertion or `$fatal`, which already printed a message.
 void vl_stop(const char* /*filename*/, int /*linenum*/, const char* /*hier*/) VL_MT_UNSAFE {
-    // A $stop that follows a $finish is just the tail of an orderly shutdown; stay quiet.
+    // A $stop after $finish is part of a normal shutdown.
     if (Verilated::threadContextp()->gotFinish()
         && !Verilated::threadContextp()->executingFinal()) {
         return;
@@ -35,8 +26,7 @@ void vl_stop(const char* /*filename*/, int /*linenum*/, const char* /*hier*/) VL
     std::exit(1);
 }
 
-// Runtime errors raised by the Verilated library itself carry a message nothing else prints, so
-// this one does report — on stderr, without the banner.
+// Errors from the Verilator runtime itself: print the message, since nothing else does.
 void vl_fatal(const char* filename, int linenum, const char* /*hier*/, const char* msg) VL_MT_UNSAFE {
     Verilated::threadContextp()->gotError(true);
     Verilated::threadContextp()->gotFinish(true);

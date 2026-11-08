@@ -1,21 +1,12 @@
-// Self-test for the tl_assert protocol checker. Every phase runs in this one simulation and reports
-// its own verdict through `tl_testcase`; the run exits non-zero if any phase fails.
-//   * Positive phase : legal single-beat + burst traffic, plus legal valid-drop / payload-change
-//                      while stalled -> the checker must stay silent.
-//   * Negative phases: misaligned Get, control changed mid-burst, same-cycle source reuse, and a D
-//                      response with no request -> the checker must fire for each.
-// The checker is instantiated with `Fatal = 0` so a deliberate violation only logs and bumps
-// `n_violations` instead of stopping the simulation, which is what lets the negative phases run
-// back to back. The bus is reset between phases so each one starts from a clean checker state.
-//
-// The master BFM holds d_ready high continuously (a persistent response drain). The slave handles
-// one operation at a time, so each send_msg naturally blocks on a_ready until the slave is free —
-// this fully serializes transactions without any per-op fork/join.
+// Test for `tl_assert`.
+//   * Legal traffic, including dropping valid and changing an unaccepted beat: no violation.
+//   * Misaligned Get, control change mid-burst, source reuse, response without request: each must
+//     be flagged.
+// The bus is reset between phases.
 `include "tilelink/typedef.svh"
 `include "log.svh"
 
-// Protocol-compliant slave supporting single- and multi-beat requests/responses, 1 op at a time.
-// `stall_i` forces a_ready low to let the TB exercise legal-but-unaccepted A beats.
+// Simple slave, one request at a time. `stall_i` holds a_ready low.
 module tl_burst_slave #(
   parameter  tl_pkg::tl_cfg_t cfg   = tl_pkg::TlDefaultCfg,
   localparam type             req_t = `TL_REQ_T(cfg),
@@ -35,8 +26,8 @@ module tl_burst_slave #(
   a_opcode_e                op_q;
   logic [cfg.SizeWidth-1:0] size_q;
   logic [cfg.MstWidth-1:0]  src_q;
-  int unsigned              a_pending_q;  // request beats still to accept
-  int unsigned              d_left_q;     // response beats still to send after the current one
+  int unsigned              a_pending_q;  // A beats left to accept
+  int unsigned              d_left_q;     // D beats left after the current one
 
   function automatic int unsigned resp_beats(a_opcode_e op, logic [cfg.SizeWidth-1:0] sz);
     return tl_num_beats(d_opcode_has_data(a_to_d_opcode(op)), int'(sz), ByteW);
@@ -91,8 +82,8 @@ module tl_burst_slave #(
   end
 endmodule
 
-// Master BFM. The A channel and D-channel ready are driven from separate internal variables and
-// combined in one continuous assign, so they never do a read-modify-write of the same `req_o`.
+// Simple master. Always ready for responses. Each field of `req_o` has its own variable, so tasks
+// never overwrite each other's fields.
 module tl_bfm #(
   parameter  tl_pkg::tl_cfg_t cfg      = tl_pkg::TlDefaultCfg,
   localparam type             req_t    = `TL_REQ_T(cfg),
@@ -112,14 +103,14 @@ module tl_bfm #(
   logic    drv_dready;
   assign req_o = '{a: drv_a, a_valid: drv_avalid, d_ready: drv_dready};
 
-  // Idle: no A request, but always ready to accept (drain) D responses.
+  // No request, ready for responses.
   task automatic reset();
     drv_a      <= '0;
     drv_avalid <= 1'b0;
     drv_dready <= 1'b1;
   endtask
 
-  // Send a full request message (`a0` = constant control; data varies per beat).
+  // Send all beats of a request. Data changes per beat.
   task automatic send_msg(input chan_a_t a0);
     automatic int unsigned nb = tl_num_beats(a_opcode_has_data(a0.opcode), int'(a0.size), ByteW);
     automatic chan_a_t a = a0;
@@ -134,14 +125,14 @@ module tl_bfm #(
     drv_a      <= '0;
   endtask
 
-  // Like send_msg but ILLEGALLY changes a control field (address) on the beats after the first.
+  // Like send_msg, but illegally changes the address after the first beat.
   task automatic send_msg_bad_const(input chan_a_t a0);
     automatic int unsigned nb = tl_num_beats(a_opcode_has_data(a0.opcode), int'(a0.size), ByteW);
     automatic chan_a_t a;
     for (int unsigned i = 0; i < nb; i++) begin
       a         = a0;
       a.data    = a0.data + i;
-      if (i >= 1) a.address = a0.address ^ 32'h100;  // illegal mid-burst control change
+      if (i >= 1) a.address = a0.address ^ 32'h100;
       drv_a      <= a;
       drv_avalid <= 1'b1;
       @(posedge clk_i);
@@ -151,7 +142,7 @@ module tl_bfm #(
     drv_a      <= '0;
   endtask
 
-  // Present a beat for one cycle, then deassert valid regardless of acceptance (legal in TileLink).
+  // Show a beat for one cycle, then drop valid even if not accepted (legal).
   task automatic present_then_abort(input chan_a_t a);
     drv_a      <= a;
     drv_avalid <= 1'b1;
@@ -160,7 +151,7 @@ module tl_bfm #(
     drv_a      <= '0;
   endtask
 
-  // Present a1, then change the payload to a2 while still valid (legal if the beat is not accepted).
+  // Show a1, then change it to a2 while still valid (legal if not accepted).
   task automatic present_change_present(input chan_a_t a1, input chan_a_t a2);
     drv_a      <= a1;
     drv_avalid <= 1'b1;
@@ -193,8 +184,8 @@ module tb_tl_assert;
   tl_bfm #(.cfg(Cfg)) i_bfm (
     .clk_i(clk), .rst_ni(rst_n), .req_o(req_bfm), .rsp_i(rsp_slave));
 
-  // Checker instantiated directly on the bus nets (see Phase-1 notes on `bind` under Verilator).
-  // Fatal(0): this TB deliberately violates the protocol and inspects `n_violations` itself.
+  // Instantiated directly: Verilator resolves `bind` parameters in the wrong scope.
+  // Fatal(0) so the test can count violations.
   tl_assert #(.cfg(Cfg), .Level(UH), .Fatal(1'b0), .LogStyle(`TL_DIM), .LogReset(`TL_RST))
       i_tl_assert (
     .clk_i(clk), .rst_ni(rst_n), .tl_req_i(req), .tl_rsp_i(rsp));
@@ -231,8 +222,7 @@ module tb_tl_assert;
     return a;
   endfunction
 
-  // The slave is 1-deep and the BFM holds d_ready high, so send_msg blocks until the previous
-  // operation's response has drained — transactions are naturally serialized.
+  // The slave takes one request at a time, so these run one after another.
   task automatic do_get(input logic [31:0] addr, input logic [2:0] size, input logic [1:0] source);
     i_bfm.send_msg(mk_get(addr, size, source));
   endtask
@@ -243,20 +233,17 @@ module tb_tl_assert;
 
   tl_testcase tc;
 
-  // Violations counted up to the end of the previous phase, so each phase reads a delta.
+  // Violations seen up to the last `fired()` call.
   int unsigned n_seen = 0;
 
-  // Did the checker fire since the last call? Consumes the count either way, so a phase never
-  // inherits the violations of the one before it.
+  // Did the checker fire since the last call?
   function automatic bit fired();
     automatic bit f = (i_tl_assert.n_violations > n_seen);
     n_seen = i_tl_assert.n_violations;
     return f;
   endfunction
 
-  // Return the bus to idle and pulse reset, so the checker's outstanding-source tracker and burst
-  // FSMs start each phase clean. Everything is driven low before reset to keep `*_reset_valid_low`
-  // happy.
+  // Idle the bus and reset, so the checker starts clean.
   task automatic phase_reset();
     use_direct  = 1'b0;
     req_direct  = '0;
@@ -267,14 +254,14 @@ module tb_tl_assert;
     repeat (3) @(posedge clk);
     rst_n = 1'b1;
     @(posedge clk);
-    void'(fired());  // discard anything the transition itself produced
+    void'(fired());  // ignore anything from the reset itself
   endtask
 
   initial begin
     tc = new("tb_tl_assert");
     phase_reset();
 
-    // ---- positive: legal valid-drop / payload-change while stalled, then real traffic ----
+    // ---- legal: drop valid and change a beat while stalled, then normal traffic ----
     force_stall = 1'b1;
     @(posedge clk);
     i_bfm.present_then_abort(mk_get(32'h0000_0040, 3'd2, 2'd1));
@@ -291,22 +278,22 @@ module tb_tl_assert;
     do_get(32'h0000_0080, 3'd3, 2'd2);  // 8-byte Get   -> 2-beat AccessAckData burst
     do_put(32'h0000_0100, 3'd4, 2'd1);  // 16-byte Put  -> 4-beat A burst
     do_get(32'h0000_0100, 3'd4, 2'd3);  // 16-byte Get  -> 4-beat AccessAckData burst
-    repeat (8) @(posedge clk);          // let the last response drain
+    repeat (8) @(posedge clk);          // wait for the last response
     tc.check(!fired(), "legal traffic: single beats, bursts, stalled valid-drop -> silent");
 
-    // ---- negative: a misaligned Get must trip a_addr_aligned ----
+    // ---- misaligned Get ----
     phase_reset();
     do_get(32'h0000_0042, 3'd2, 2'd1);
     repeat (4) @(posedge clk);
     tc.check(fired(), "misaligned Get (addr 0x42, size 2) -> a_addr_aligned fires");
 
-    // ---- negative: changing A control mid-burst must trip a_burst_const ----
+    // ---- control change mid-burst ----
     phase_reset();
     i_bfm.send_msg_bad_const(mk_put(32'h0000_0100, 3'd4, 2'd1));
     repeat (4) @(posedge clk);
     tc.check(fired(), "A control changed mid-burst -> a_burst_const fires");
 
-    // ---- negative: reusing a source on its response cycle must trip src_unique ----
+    // ---- source reused in the cycle its response arrives ----
     phase_reset();
     use_direct         = 1'b1;
     req_direct         = '0;
@@ -329,9 +316,7 @@ module tb_tl_assert;
     @(posedge clk);
     tc.check(fired(), "source reused while outstanding -> src_unique fires");
 
-    // ---- negative: §4.2 — a D response first beat with NO matching request, and d_ready LOW so it
-    // is only *valid*, never accepted. The valid-level check must still fire; the old
-    // handshake-level one would have missed this. ----
+    // ---- response without request, never accepted (d_ready low) ----
     phase_reset();
     use_direct          = 1'b1;
     req_direct          = '0;
@@ -345,15 +330,13 @@ module tb_tl_assert;
     repeat (4) @(posedge clk);
     tc.check(fired(), "D response with no request -> d_resp_not_before_req fires");
 
-    // Reset before finishing: the last phase leaves an illegal response asserted, and the checker
-    // would otherwise keep reporting it around the summary line. `phase_reset` idles the bus and
-    // holds `rst_ni` low, which disables the properties while everything settles.
+    // Clear the illegal response, or the checker keeps reporting it.
     phase_reset();
 
     tc.finish();
   end
 
-  // Safety timeout — always a failure, never a silent pass.
+  // Timeout counts as a failure.
   initial begin
     #100us;
     tc.abort("timeout");

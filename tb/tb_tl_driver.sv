@@ -1,15 +1,6 @@
-// Phase 2 testbench for the `tl_test` DV layer.
-//   * A `tl_rand_master` issues legal random A messages (TL-UH: single beats + bursts, atomics,
-//     hints) with up to 4 outstanding, and drains their responses; a `tl_rand_slave` answers with
-//     protocol-correct D — out of order — and random ready back-pressure. Both talk through the
-//     TB-only `TileLink` interface via a class `tl_driver` — the AXI-style virtual-interface idiom.
-//     The bound checker's in-flight-source tracker validates that the concurrent, reordered traffic
-//     stays protocol-legal.
-//   * The struct-ported `tl_assert` checker is bound onto the same bus by bridging the interface to
-//     `req_t`/`rsp_t` with the `TL_ASSIGN_TO_*` macros from assign.svh. On legal traffic it stays
-//     silent; a final phase drives one misaligned Get to prove the whole path still fires.
-// Both phases run in this one simulation and report through `tl_testcase`, so the run exits non-zero
-// if either fails. The checker uses `Fatal = 0` so the deliberate violation is counted, not fatal.
+// Test for the random master and slave.
+//   * Random TL-UH traffic, 4 in flight, answered out of order: `tl_assert` reports nothing.
+//   * One misaligned Get: `tl_assert` reports it.
 `include "tilelink/typedef.svh"
 `include "tilelink/assign.svh"
 `include "log.svh"
@@ -23,27 +14,25 @@ module tb_tl_driver;
   `TL_TYPEDEF_ALL(tl, Cfg)
 
   localparam time TCLK = 10ns;
-  localparam time TA   = 2ns;   // stimulus applied 2ns after the edge
-  localparam time TT   = 8ns;   // signals sampled 8ns into the cycle
+  localparam time TA   = 2ns;   // drive delay
+  localparam time TT   = 8ns;   // sample delay
 
   logic clk = 0, rst_n = 0;
   always #(TCLK/2) clk = ~clk;
 
-  // The DV bus. RTL would stay struct-ported and bridge in with TL_ASSIGN_*; here the only
-  // struct-ported consumer is the checker below.
   TileLink #(.cfg(Cfg)) bus (.clk_i(clk));
 
-  // Bridge the interface to structs for the bound checker (exercises assign.svh TO_ macros).
+  // Structs for the checker.
   tl_req_t mon_req;
   tl_rsp_t mon_rsp;
   `TL_ASSIGN_TO_REQ(mon_req, bus)
   `TL_ASSIGN_TO_RESP(mon_rsp, bus)
 
-  // Fatal(0): the negative phase violates the protocol on purpose and the TB inspects the count.
+  // Fatal(0) so the test can count violations.
   tl_assert #(.cfg(Cfg), .Level(UH), .Fatal(1'b0), .LogStyle(`TL_DIM), .LogReset(`TL_RST)) i_chk (
     .clk_i(clk), .rst_ni(rst_n), .tl_req_i(mon_req), .tl_rsp_i(mon_rsp));
 
-  // MstWidth=2 -> 4 source IDs, so up to 4 messages may be in flight; the slave answers out of order.
+  // MstWidth = 2 gives 4 source IDs, so up to 4 requests in flight.
   typedef tl_rand_master #(.cfg(Cfg), .Level(UH), .TA(TA), .TT(TT), .MaxOutstanding(4)) master_t;
   typedef tl_rand_slave  #(.cfg(Cfg), .TA(TA), .TT(TT), .MaxOutstanding(4), .OutOfOrder(1)) slave_t;
   typedef tl_a_beat #(.cfg(Cfg)) a_beat_t;
@@ -69,10 +58,10 @@ module tb_tl_driver;
     @(posedge clk);
 
     fork
-      slv.run();  // serve responses forever
+      slv.run();
     join_none
 
-    // ---- positive: legal random traffic, checker must stay silent ----
+    // ---- legal random traffic ----
     mst.run(NTxn);
     repeat (10) @(posedge clk);
     tc.check(i_chk.n_violations == 0,
@@ -80,13 +69,13 @@ module tb_tl_driver;
              $sformatf("%0d violations", i_chk.n_violations));
     n_after_pos = i_chk.n_violations;
 
-    // ---- negative: one illegal beat must travel driver -> interface -> checker ----
+    // ---- misaligned Get ----
     bad         = new;
     bad.opcode  = Get;
-    bad.size    = 3'd2;             // 4-byte access...
+    bad.size    = 3'd2;             // 4 bytes
     bad.source  = 2'd1;
-    bad.address = 32'h0000_0042;    // ...at a non-4-aligned address -> a_addr_aligned must fire
-    bad.mask    = 4'b1100;          // natural mask for off=2, so only alignment is wrong
+    bad.address = 32'h0000_0042;    // not 4-byte aligned
+    bad.mask    = 4'b1100;          // mask itself is correct
     mst.send_directed(bad);
     repeat (10) @(posedge clk);
     tc.check(i_chk.n_violations > n_after_pos,
@@ -95,7 +84,7 @@ module tb_tl_driver;
     tc.finish();
   end
 
-  // Safety timeout — always a failure, never a silent pass.
+  // Timeout counts as a failure.
   initial begin
     #500us;
     tc.abort("timeout");

@@ -1,17 +1,6 @@
-// Phase 3 testbench for the tl_test scoreboard / monitor / golden-memory stack.
-//   * A `tl_rand_master` (MemOpsOnly) issues legal random Get/Put/PutPartial traffic — single beats
-//     and bursts — through the TB-only `TileLink` interface via the class `tl_driver`.
-//   * The struct-ported `tl_sim_mem` golden slave answers, bridged onto the interface with the
-//     `TL_ASSIGN_TO_REQ` / `TL_ASSIGN_FROM_RESP` macros (this exercises the struct->interface FROM_
-//     direction the Phase-2 TB never did).
-//   * A passive `tl_monitor` feeds a `tl_scoreboard` that keeps its own byte-accurate golden memory
-//     and checks every response, end to end.
-//   * A `tl_assert` checker bound on the same bus must stay silent throughout.
-// All phases run in this one simulation and report through `tl_testcase`, so the run exits non-zero
-// if any fails: one batch of random traffic per seed in `Seeds` (the RNG is reseeded between them,
-// while the memory and the scoreboard's golden copy keep accumulating), then a final phase that
-// raises `inject_i` so tl_sim_mem corrupts one read response — the scoreboard must catch it while
-// the protocol checker stays silent, since a data error is not a protocol error.
+// Test for the monitor, scoreboard and `tl_sim_mem`.
+//   * Random Get/Put traffic to `tl_sim_mem`, once per seed: no scoreboard errors, no violations.
+//   * One corrupted read response: the scoreboard reports it, `tl_assert` does not.
 `include "tilelink/typedef.svh"
 `include "tilelink/assign.svh"
 `include "log.svh"
@@ -25,25 +14,21 @@ module tb_tl_scoreboard;
   `TL_TYPEDEF_ALL(tl, Cfg)
 
   localparam time         TCLK = 10ns;
-  localparam time         TA   = 2ns;   // stimulus applied 2ns after the edge
-  localparam time         TT   = 8ns;   // signals sampled 8ns into the cycle
-  localparam int unsigned NTxn = 300;   // random messages per seed
+  localparam time         TA   = 2ns;   // drive delay
+  localparam time         TT   = 8ns;   // sample delay
+  localparam int unsigned NTxn = 300;   // requests per seed
 
-  // Fixed seed list: every batch is a different random stream, and the whole run stays reproducible.
   localparam int unsigned NumSeeds       = 8;
   localparam int unsigned Seeds[NumSeeds] = '{1, 2, 3, 4, 5, 6, 7, 8};
 
   logic clk = 0, rst_n = 0;
   always #(TCLK/2) clk = ~clk;
 
-  // Drives the golden memory's self-test corruption hook; raised for the final phase only.
   logic inject = 1'b0;
 
-  // The DV bus.
   TileLink #(.cfg(Cfg)) bus (.clk_i(clk));
 
-  // Golden memory slave (struct-ported) bridged onto the interface: read A from the bus, drive D/
-  // a_ready back onto it.
+  // Memory slave.
   tl_req_t mem_req;
   tl_rsp_t mem_rsp;
   `TL_ASSIGN_TO_REQ(mem_req, bus)
@@ -51,13 +36,11 @@ module tb_tl_scoreboard;
   tl_sim_mem #(.cfg(Cfg)) i_mem (
     .clk_i(clk), .rst_ni(rst_n), .inject_i(inject), .req_i(mem_req), .rsp_o(mem_rsp));
 
-  // Protocol checker on the same bus (must stay silent).
+  // Protocol checker. Fatal(0) so the test can count violations.
   tl_req_t chk_req;
   tl_rsp_t chk_rsp;
   `TL_ASSIGN_TO_REQ(chk_req, bus)
   `TL_ASSIGN_TO_RESP(chk_rsp, bus)
-  // Fatal(0): the TB checks `n_violations` itself, including that the injected *data* error below
-  // leaves the protocol checker untouched.
   tl_assert #(.cfg(Cfg), .Level(UH), .Fatal(1'b0), .LogStyle(`TL_DIM), .LogReset(`TL_RST)) i_chk (
     .clk_i(clk), .rst_ni(rst_n), .tl_req_i(chk_req), .tl_rsp_i(chk_rsp));
 
@@ -66,10 +49,7 @@ module tb_tl_scoreboard;
   mailbox #(a_beat_t) a_mbx = new();
   mailbox #(d_beat_t) d_mbx = new();
 
-  // Confine traffic to a small window so Puts and Gets collide and the scoreboard actually verifies
-  // write-then-read-back (not just reads of never-written, all-zero locations).
-  // MaxOutstanding(1): the golden-memory scoreboard predicts read data assuming in-order,
-  // single-outstanding responses (a source-keyed multi-outstanding scoreboard is future work).
+  // A 256-byte range makes reads hit earlier writes. The scoreboard needs one request in flight.
   typedef tl_rand_master #(.cfg(Cfg), .Level(UH), .TA(TA), .TT(TT),
                            .MemOpsOnly(1'b1), .AddrSpaceBytes(256), .MaxOutstanding(1)) master_t;
   typedef tl_monitor     #(.cfg(Cfg), .TA(TA), .TT(TT))                                monitor_t;
@@ -88,7 +68,7 @@ module tb_tl_scoreboard;
     mst = new(bus);
     mon = new(bus, a_mbx, d_mbx);
     sb  = new(a_mbx, d_mbx);
-    sb.log_style = `TL_DIM;  // dim the mismatch lines: expected in the injection phase
+    sb.log_style = `TL_DIM;  // errors are expected in the last phase
     sb.log_reset = `TL_RST;
     mst.reset();
     rst_n = 1'b0;
@@ -96,10 +76,10 @@ module tb_tl_scoreboard;
     rst_n = 1'b1;
     @(posedge clk);
 
-    mon.monitor();               // background A/D sampling loops
-    fork sb.run(); join_none;    // background checking loop
+    mon.monitor();
+    fork sb.run(); join_none;
 
-    // ---- positive: one batch of random memory ops per seed ----
+    // ---- random memory traffic, once per seed ----
     foreach (Seeds[i]) begin
       n_msgs0   = sb.n_msgs;
       n_beats0  = sb.n_beats;
@@ -108,7 +88,7 @@ module tb_tl_scoreboard;
 
       void'($urandom(Seeds[i]));
       mst.run(NTxn);
-      repeat (20) @(posedge clk);  // let the scoreboard drain the last response(s)
+      repeat (20) @(posedge clk);  // let the scoreboard catch up
 
       tc.check((sb.n_errors == n_errors0) && (sb.n_msgs == n_msgs0 + NTxn) &&
                (i_chk.n_violations == n_viol0),
@@ -118,17 +98,17 @@ module tb_tl_scoreboard;
                          sb.n_msgs - n_msgs0, sb.n_beats - n_beats0));
     end
 
-    // ---- negative: a corrupted read response must be caught by the scoreboard, and only by it ----
+    // ---- corrupted read response ----
     n_errors0 = sb.n_errors;
     n_viol0   = i_chk.n_violations;
 
-    inject      = 1'b1;             // arm the one-shot corruption in the golden memory
+    inject      = 1'b1;
     rd          = new;
     rd.opcode   = Get;
-    rd.size     = 3'd2;             // one 4-byte beat...
-    rd.source   = '0;               // ...MaxOutstanding(1) leaves source 0 the only legal ID
-    rd.address  = 32'h0000_0020;    // inside the 256-byte traffic window, aligned
-    rd.mask     = '1;               // natural mask for a full-width aligned access
+    rd.size     = 3'd2;             // one 4-byte beat
+    rd.source   = '0;               // the only source ID in use
+    rd.address  = 32'h0000_0020;
+    rd.mask     = '1;
     mst.send_directed(rd);
     repeat (20) @(posedge clk);
     inject      = 1'b0;
@@ -141,7 +121,7 @@ module tb_tl_scoreboard;
     tc.finish();
   end
 
-  // Safety timeout — always a failure, never a silent pass.
+  // Timeout counts as a failure.
   initial begin
     #20ms;
     tc.abort("timeout");

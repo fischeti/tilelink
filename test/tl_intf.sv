@@ -1,6 +1,5 @@
-// TB-only TileLink interface. Carries a clock so a class-based `virtual`-interface driver can
-// synchronize to it (the AXI_BUS_DV idiom); synthesizable RTL stays struct-ported and is bridged to
-// this interface with the `TL_ASSIGN_*` macros in `assign.svh`.
+// TB-only TileLink interface, with a clock for class-based drivers. Connect it to struct-ported RTL
+// with the `TL_ASSIGN_*` macros.
 interface TileLink #(
   parameter tl_pkg::tl_cfg_t cfg = tl_pkg::TlDefaultCfg
 ) (

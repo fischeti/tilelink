@@ -1,17 +1,6 @@
-// Lint scope for verilator: report on this project's sources only.
-//
-// The dependency sources (common_cells, tech_cells_generic, common_verification) are compiled so
-// that module instantiations resolve, but their lint warnings are not ours to act on and would bury
-// the ones that are. Bender checks dependencies out under `.bender/`, so waiving that path leaves
-// exactly rtl/, test/ and tb/ under the linter's eye.
-//
-// The wildcard has no leading `*/`: the tool matches the path as it was spelled on the command line,
-// and a pattern starting with `*/.bender` misses a relative `.bender/...` argument.
-//
-// Errors are deliberately not waived — a dependency that cannot be parsed is a real problem, and
-// `dep_targets` in the justfile is where such a file gets excluded.
-//
-// No comment line here may begin with the tool's own name: that is read as a lint pragma.
+// Hide lint warnings from dependencies under .bender/. Errors are still reported.
+// The pattern must not start with `*/`: it would not match the relative paths in the file list.
+// No comment line here may start with the tool's name; it would be read as a pragma.
 
 `verilator_config
 

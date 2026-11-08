@@ -1,17 +1,8 @@
-// TileLink register slice (pipeline cut). Breaks *all* combinational paths — payload, `valid` and
-// `ready` — between its two ports, in both directions, at the cost of one cycle of latency per
-// channel. Protocol-transparent: the beat stream that goes in comes out unchanged, in order, so a
-// cut may be inserted anywhere on a link for timing closure without affecting behaviour.
+// TileLink register slice. Cuts all combinational paths between the two ports, adding one cycle of
+// latency per channel at full throughput. Beats pass through unchanged and in order.
 //
-// A and D are independent channels with no ordering relation between them (spec 1.9.3 §4.1), so the
-// cut is simply two decoupled spill registers pointing in opposite directions: A from the subordinate
-// port towards the manager port, D back. Neither one inspects the payload, which is why this module
-// needs no notion of opcodes, bursts or sources — a burst stays contiguous and its control signals
-// stay constant because the beats pass through untouched and in order.
-//
-// Throughput is full: a `cc_spill_register` holds up to two beats, so it never stalls a stream that
-// the far side keeps accepting. `slv_`/`mst_` name the ports the way the spec names the agents: the
-// subordinate port faces the master, the manager port faces the slave.
+// A and D are independent, so this is one spill register per channel. The `slv_` port faces the
+// master, the `mst_` port faces the slave.
 
 `include "tilelink/typedef.svh"
 
@@ -32,8 +23,6 @@ module tl_cut #(
   input  rsp_t mst_rsp_i
 );
 
-  // Spill-register boundary signals. The two output structs are assembled once, at the bottom, so
-  // each of them has exactly one driver.
   chan_a_t a_payload;
   logic    a_valid, a_ready;
   chan_d_t d_payload;
@@ -69,7 +58,6 @@ module tl_cut #(
     .data_o  (d_payload)
   );
 
-  // Each port carries one channel's forward direction and the other channel's back-pressure.
   assign mst_req_o = '{a: a_payload, a_valid: a_valid, d_ready: d_ready};
   assign slv_rsp_o = '{d: d_payload, d_valid: d_valid, a_ready: a_ready};
 

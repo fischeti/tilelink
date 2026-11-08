@@ -1,25 +1,16 @@
-// TileLink protocol-compliance checker for TL-UL and TL-UH (single- and multi-beat). Struct-ported
-// so it can be `bind`-ed onto a struct-ported DUT and observe the A and D channels; runs on Verilator
-// with `--assert`. TL-C (B/C/E channels) is out of scope.
+// TileLink protocol checker for TL-UL and TL-UH. Struct-ported, so it can be bound onto a DUT.
 //
-// Handshake semantics (spec 1.9.3 §4.1): unlike AXI, a sender may deassert `valid` before a handshake
-// and may change a beat that was not accepted, so there is no "hold stable until ready" rule for
-// single beats. The one stability rule is that the control signals of a burst already in progress
-// stay constant until it completes (`a_burst_const` / `d_burst_const`); data, corrupt and a
-// PutPartialData mask may still vary from beat to beat.
+// Unlike AXI, a sender may drop `valid` or change a beat before it is accepted (spec §4.1). The only
+// stability rule is that control fields stay constant during a burst.
 
 `include "tilelink/typedef.svh"
 
 module tl_assert #(
   parameter  tl_pkg::tl_cfg_t   cfg   = tl_pkg::TlDefaultCfg,
   parameter  tl_pkg::tl_level_e Level = tl_pkg::UH,
-  // Violations raise `$error`, which stops the simulation on the first one — the right default for
-  // a checker bound onto a DUT. Set `Fatal = 0` to only log and count them in `n_violations`: that
-  // is how this checker's own self-test drives deliberate violations and keeps running.
+  // 1: stop on the first violation with `$error`. 0: only log it and count it in `n_violations`.
   parameter  bit                Fatal = 1'b1,
-  // Optional styling for the non-fatal log line: `LogStyle` is emitted before the message and
-  // `LogReset` after it. Empty by default, so this checker prints plain text wherever it is reused;
-  // this repo's testbenches pass the macros from tb/include/log.svh to dim expected self-test noise.
+  // Optional text printed before and after each non-fatal log line (e.g. ANSI color codes).
   parameter  string             LogStyle = "",
   parameter  string             LogReset = "",
   localparam type               req_t = `TL_REQ_T(cfg),
@@ -44,8 +35,7 @@ module tl_assert #(
   wire d_hs    = d_valid && d_ready;
 
 
-  // Contiguous active byte-lane mask for a naturally aligned access (§4.5). For an access at least
-  // as wide as the bus this yields all-ones (off == 0, n >= ByteW).
+  // Byte lanes used by an aligned access (§4.5). All ones if the access is at least a bus word.
   function automatic logic [ByteW-1:0] active_mask(input logic [cfg.SizeWidth-1:0] size,
                                                    input logic [cfg.AddrWidth-1:0] addr);
     logic [ByteW-1:0] m;
@@ -58,15 +48,13 @@ module tl_assert #(
     return m;
   endfunction
 
-  // Every failing property reports through here, so `Fatal` governs all of them uniformly and a
-  // self-test can count violations instead of dying on the first one.
+  // All failing checks report here.
   int unsigned n_violations = 0;
 
   function automatic void violation(input string msg);
     n_violations++;
     if (Fatal) $error("[tl_assert] %s", msg);
-    // The style strings are passed as arguments — a concatenated format is not a string literal, so
-    // $display would print it as a bit vector instead of using it as a format.
+    // Styles go in as `%s` arguments: a concatenated format string would print as a bit vector.
     else       $display("%s[tl_assert] %s%s", LogStyle, msg, LogReset);
   endfunction
 
@@ -74,7 +62,7 @@ module tl_assert #(
     __lbl: assert property (@(posedge clk_i) disable iff (!rst_ni) (__prop)) \
       else violation(__msg);
 
-  // A-channel legality: each beat must be well-formed whenever presented (`a_valid`), accepted or not.
+  // A channel: every valid beat must be legal, accepted or not.
   `TLA(a_opcode_legal_c, a_valid |-> a_opcode_legal(tl_req_i.a.opcode, Level),
        "illegal A opcode for the configured conformance level")
   `TLA(a_tlul_single_word, a_valid |-> ((Level != UL) || (int'(tl_req_i.a.size) <= $clog2(ByteW))),
@@ -90,7 +78,7 @@ module tl_assert #(
   `TLA(a_corrupt_data_only, (a_valid && !a_opcode_has_data(tl_req_i.a.opcode)) |-> !tl_req_i.a.corrupt,
        "A corrupt asserted on a non-data opcode")
 
-  // D-channel legality.
+  // D channel.
   `TLA(d_corrupt_data_only, (d_valid && !d_opcode_has_data(tl_rsp_i.d.opcode)) |-> !tl_rsp_i.d.corrupt,
        "D corrupt asserted on a non-data opcode")
   `TLA(d_denied_implies_corrupt,
@@ -99,7 +87,7 @@ module tl_assert #(
 
   `undef TLA
 
-  // Reset: valids must be low during reset.
+  // No valid during reset.
   a_reset_valid_low: assert property (@(posedge clk_i) !rst_ni |-> !a_valid)
     else violation("a_valid high during reset");
   d_reset_valid_low: assert property (@(posedge clk_i) !rst_ni |-> !d_valid)
@@ -108,15 +96,14 @@ module tl_assert #(
   localparam type chan_a_t = `TL_CHAN_A_T(cfg);
   localparam type chan_d_t = `TL_CHAN_D_T(cfg);
 
-  // A burst is "in progress" from the first beat's acceptance until the last. That state is exactly
-  // "beats still outstanding", i.e. `*_left_q != 0`, so no separate in-progress flag is kept.
-  int unsigned a_left_q;    // A beats remaining after the current one (0 = no A burst in progress)
-  chan_a_t     a_fbeat_q;   // captured first beat of the A burst
+  // A burst is in progress while `*_left_q != 0`.
+  int unsigned a_left_q;    // A beats left in the burst
+  chan_a_t     a_fbeat_q;   // first beat of the A burst
 
-  int unsigned d_left_q;    // D beats remaining after the current one (0 = no D burst in progress)
-  chan_d_t     d_fbeat_q;   // captured first beat of the D burst
+  int unsigned d_left_q;    // D beats left in the burst
+  chan_d_t     d_fbeat_q;   // first beat of the D burst
 
-  // Every burst beat must repeat the captured first beat's control fields; data/mask/corrupt vary.
+  // Later burst beats must match the first beat's control fields.
   a_burst_const: assert property (@(posedge clk_i) disable iff (!rst_ni)
     ((a_left_q != 0) && a_valid) |-> (tl_req_i.a.opcode  == a_fbeat_q.opcode &&
                                  tl_req_i.a.param   == a_fbeat_q.param  &&
@@ -134,10 +121,8 @@ module tl_assert #(
                                  tl_rsp_i.d.denied == d_fbeat_q.denied))
     else violation("D burst control signals changed before the burst completed");
 
-  // Outstanding-request tracking, keyed by source. A source stays outstanding from the cycle its
-  // request is accepted through the cycle its response completes (§6.4), so it may not be reused for a
-  // new request in between. A response may arrive as early as the same cycle as its request (§4.2),
-  // so the D-side checks below also accept a request accepted this cycle.
+  // Outstanding requests, one per source. A source is busy from request acceptance until its response
+  // completes (§6.4). A response may arrive in the same cycle as its request (§4.2).
   typedef struct packed {
     logic                     valid;
     a_opcode_e                opcode;
@@ -145,9 +130,8 @@ module tl_assert #(
   } track_t;
   track_t track_q [NumSrc];
 
-  // §4.2: a response's first beat may not be valid before its request's. Legal only once the source is
-  // outstanding (its request was accepted earlier) or its request is presented this same cycle. This
-  // is valid-level, so it fires even with `d_ready` low, unlike the handshake-level checks in the FSM.
+  // §4.2: a response may not be valid before its request. Checks `valid`, so it fires even while
+  // `d_ready` is low.
   d_resp_not_before_req: assert property (@(posedge clk_i) disable iff (!rst_ni)
     (d_valid && (d_left_q == 0)) |-> track_q[tl_rsp_i.d.source].valid ||
       (a_valid && (a_left_q == 0) && (tl_req_i.a.source == tl_rsp_i.d.source)))
@@ -166,12 +150,12 @@ module tl_assert #(
           tl_num_beats(a_opcode_has_data(tl_req_i.a.opcode), int'(tl_req_i.a.size), ByteW);
       automatic int unsigned d_nb =
           tl_num_beats(d_opcode_has_data(tl_rsp_i.d.opcode), int'(tl_rsp_i.d.size), ByteW);
-      automatic bit a_new  = a_hs && (a_left_q == 0);                               // first request beat
-      automatic bit d_new  = d_hs && (d_left_q == 0);                               // first response beat
+      automatic bit a_new  = a_hs && (a_left_q == 0);  // first A beat
+      automatic bit d_new  = d_hs && (d_left_q == 0);  // first D beat
       automatic bit d_done = d_hs && ((d_new && d_nb == 1) || (d_left_q == 1));
       automatic logic [cfg.MstWidth-1:0] d_done_src = (d_left_q != 0) ? d_fbeat_q.source : d_src;
 
-      // A channel: advance the burst FSM; on a first beat, check source uniqueness.
+      // A channel: count burst beats; on a first beat, check the source is free.
       if (a_hs) begin
         if (a_new) begin
           src_unique: assert (!track_q[a_src].valid)
@@ -182,15 +166,14 @@ module tl_assert #(
             a_fbeat_q <= tl_req_i.a;
           end
         end else begin
-          a_left_q <= a_left_q - 1;  // reaching 0 ends the burst
+          a_left_q <= a_left_q - 1;
         end
       end
 
-      // D channel: advance the burst FSM; on a first beat, check response correspondence.
+      // D channel: count burst beats; on a first beat, check it matches a request.
       if (d_hs) begin
         if (d_new) begin
-          // The response must match a request: one accepted earlier (`outst`) or one accepted this
-          // same cycle (`conc`). `conc` needs `a_ready`, which enforces §4.2's same-cycle ready rule.
+          // Matching request: accepted earlier (`outst`) or in this cycle (`conc`).
           automatic bit                       outst  = track_q[d_src].valid;
           automatic bit                       conc   = a_new && (a_src == d_src);
           automatic a_opcode_e                exp_op = outst ? track_q[d_src].opcode : tl_req_i.a.opcode;
@@ -211,7 +194,7 @@ module tl_assert #(
             d_fbeat_q <= tl_rsp_i.d;
           end
         end else begin
-          d_left_q <= d_left_q - 1;  // reaching 0 ends the burst
+          d_left_q <= d_left_q - 1;
         end
       end
 

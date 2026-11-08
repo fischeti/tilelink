@@ -1,17 +1,5 @@
-// ANSI styling for testbench output. Testbench-only.
-//
-// This header lives under `tb/include`, which Bender exposes via `include_dirs` rather than
-// `export_include_dirs`, so it reaches this repo's testbenches and nothing downstream. The reusable
-// VIP in `test/` therefore must not include it: `tl_assert` and `tl_scoreboard` take their style
-// strings as parameters, defaulting to empty so downstream logs stay plain.
-//
-// Change or blank the macros here to restyle every testbench at once — defining them as `""` yields
-// plain, escape-free logs.
-//
-//   `TL_GREEN / `TL_RED   verdicts (PASS / FAIL)
-//   `TL_DIM               secondary detail: violation messages, per-phase counts
-//   `TL_BOLD              the per-testbench header and final summary
-//   `TL_RST               return to the terminal default; every styled span must end with it
+// ANSI colors for testbench output. Not exported, so the VIP in `test/` must not include it.
+// Set the macros to "" for plain logs.
 
 `ifndef TILELINK_TB_LOG_SVH_
 `define TILELINK_TB_LOG_SVH_

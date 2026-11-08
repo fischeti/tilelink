@@ -1,24 +1,18 @@
-// TileLink interface <-> struct assign macros.
+// Assign macros between the TB-only `TileLink` interface and the `req_t`/`rsp_t` structs.
 //
-// The synthesizable RTL is struct-ported (`req_t`/`rsp_t`, see typedef.svh); the DV layer prefers a
-// TB-only `TileLink` interface (tl_intf.sv). These macros bridge the two so a struct-ported DUT or
-// checker can sit on the same bus a class-based driver wiggles through the interface.
+//   `TL_ASSIGN_FROM_REQ (tl, req)`   interface <- req struct
+//   `TL_ASSIGN_TO_REQ   (req, tl)`   req struct <- interface
+//   `TL_ASSIGN_FROM_RESP(tl, rsp)`   interface <- rsp struct
+//   `TL_ASSIGN_TO_RESP  (rsp, tl)`   rsp struct <- interface
+// `TL_SET_*` do the same inside procedural blocks.
 //
-// Naming mirrors typedef.svh / the AXI library:
-//   * `TL_ASSIGN_FROM_REQ (tl, req)`  drive interface A-channel + a_valid + d_ready *from* a req struct
-//   * `TL_ASSIGN_TO_REQ   (req, tl)`  sample a req struct   *from* the interface (A + a_valid + d_ready)
-//   * `TL_ASSIGN_FROM_RESP(tl, rsp)`  drive interface D-channel + d_valid + a_ready *from* a rsp struct
-//   * `TL_ASSIGN_TO_RESP  (rsp, tl)`  sample a rsp struct   *from* the interface (D + d_valid + a_ready)
-// `TL_SET_*` are the same maps without the `assign` keyword, for use inside procedural blocks.
-//
-// The interface carries the A/D payloads as *flat* signals (`a_opcode`, `d_size`, ...) while the
-// structs nest them (`a.opcode`, `d.size`). Each primitive therefore takes both a base and a
-// separator per side so the same field list serves interface (`_`) and struct (`.`) targets.
+// The interface uses flat names (`a_opcode`), the structs nested ones (`a.opcode`), so the field
+// lists take a separator per side.
 
 `ifndef TILELINK_ASSIGN_SVH_
 `define TILELINK_ASSIGN_SVH_
 
-// ---- payload field lists (the single source of truth) ----
+// ---- payload field lists ----
 `define __TL_A_PAYLOAD(__opt_as, __lhs, __lsep, __rhs, __rsep) \
   __opt_as __lhs``__lsep``opcode  = __rhs``__rsep``opcode;     \
   __opt_as __lhs``__lsep``param   = __rhs``__rsep``param;      \
@@ -39,7 +33,7 @@
   __opt_as __lhs``__lsep``data    = __rhs``__rsep``data;       \
   __opt_as __lhs``__lsep``corrupt = __rhs``__rsep``corrupt;
 
-// ---- procedural (no `assign`) — for use inside always/initial/task ----
+// ---- procedural ----
 `define TL_SET_FROM_REQ(tl, req)          \
   `__TL_A_PAYLOAD(, tl.a, _, req.a, .)    \
   tl.a_valid = req.a_valid;               \
@@ -57,7 +51,7 @@
   rsp.d_valid = tl.d_valid;               \
   rsp.a_ready = tl.a_ready;
 
-// ---- continuous assign — for use at module scope ----
+// ---- continuous assign ----
 `define TL_ASSIGN_FROM_REQ(tl, req)             \
   `__TL_A_PAYLOAD(assign, tl.a, _, req.a, .)    \
   assign tl.a_valid = req.a_valid;              \

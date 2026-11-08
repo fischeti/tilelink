@@ -13,9 +13,7 @@ package tl_pkg;
     int unsigned SlvWidth;
   } tl_cfg_t;
 
-  /// A non-degenerate default config. It exists only so that parameterized modules elaborate to
-  /// well-defined types when analyzed standalone (e.g. by a language server) — every real instance
-  /// overrides `cfg` from the top.
+  /// Default config, so modules elaborate standalone (e.g. in a language server). Always override it.
   localparam tl_cfg_t TlDefaultCfg = '{
     DataWidth: 4,    // 4-byte (32-bit) data bus
     AddrWidth: 32,
@@ -24,7 +22,7 @@ package tl_pkg;
     SlvWidth:  1
   };
 
-  /// Opcode for channel A, currently limited to TL-UL and TL-UH.
+  /// Channel A opcodes (TL-UL and TL-UH).
   typedef enum logic [2:0] {
     PutFullData    = 3'd0,
     PutPartialData = 3'd1,
@@ -34,7 +32,7 @@ package tl_pkg;
     Intent         = 3'd5
   } a_opcode_e;
 
-  /// Opcode for channel D, currently limited to TL-UL and TL-UH.
+  /// Channel D opcodes (TL-UL and TL-UH).
   typedef enum logic [2:0] {
     AccessAck      = 3'd0,
     AccessAckData  = 3'd1,
@@ -59,7 +57,7 @@ package tl_pkg;
     return (op == AccessAckData);
   endfunction
 
-  /// The D-channel opcode that must answer a given A-channel request opcode.
+  /// The D opcode that answers a given A opcode.
   function automatic d_opcode_e a_to_d_opcode(a_opcode_e op);
     case (op)
       Get, ArithmeticData, LogicalData: return AccessAckData;
@@ -78,8 +76,7 @@ package tl_pkg;
     endcase
   endfunction
 
-  /// Number of beats a message occupies on a `bus_bytes`-wide data bus. Data-less messages are a
-  /// single beat regardless of size; a data-bearing message wider than the bus is split into beats.
+  /// Number of beats of a message on a `bus_bytes`-wide bus. Messages without data are one beat.
   function automatic int unsigned tl_num_beats(input logic        has_data,
                                                input int unsigned size,       // log2(bytes)
                                                input int unsigned bus_bytes);

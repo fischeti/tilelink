@@ -1,18 +1,9 @@
-// Testbench for `tl_cut`, the A/D register slice — the first synthesizable module in this repo.
-//
-// A cut is protocol-transparent, so it is verified by proving that inserting it changes nothing:
-//   * Stress stack: `tl_rand_master` (4 outstanding) -> cut -> `tl_rand_slave` (out of order, random
-//     ready/response back-pressure). A `tl_assert` on each side of the DUT must stay silent, the
-//     master must drain every response (a lost or duplicated beat would hang it), and the handshake
-//     counters on the two sides must agree beat for beat.
-//   * Memory stack: `tl_rand_master` (MemOpsOnly) -> cut -> `tl_sim_mem`, struct to struct with no
-//     interface in between, plus a monitor and scoreboard watching the master side. That checks the
-//     payload end to end through the cut: every read must return what an earlier write put there.
-//   * Latency phase: on a quiescent bus, one directed Get must reach the manager port at least one
-//     cycle after the subordinate port accepted it, and its response likewise on the way back. A cut
-//     that silently degenerated into wires would pass everything above; this is what catches it.
-// All phases run in this one simulation and report through `tl_testcase`, so the run exits non-zero
-// if any of them fails. The checkers use `Fatal = 0` so the testbench inspects their counts itself.
+// Test for `tl_cut`.
+//   * Random master (4 in flight) -> cut -> out-of-order random slave: no violations on either side,
+//     and the same number of beats on both sides.
+//   * Random master -> cut -> `tl_sim_mem`, with a scoreboard: read data is correct.
+//   * One Get: both channels take at least one cycle through the cut. Without this check, plain
+//     wires would pass the test.
 `include "tilelink/typedef.svh"
 `include "tilelink/assign.svh"
 `include "log.svh"
@@ -26,31 +17,31 @@ module tb_tl_cut;
   `TL_TYPEDEF_ALL(tl, Cfg)
 
   localparam time         TCLK    = 10ns;
-  localparam time         TA      = 2ns;  // stimulus applied 2ns after the edge
-  localparam time         TT      = 8ns;  // signals sampled 8ns into the cycle
-  localparam int unsigned NStress = 300;  // random TL-UH messages through the stress stack
-  localparam int unsigned NMem    = 300;  // random memory ops through the memory stack
+  localparam time         TA      = 2ns;  // drive delay
+  localparam time         TT      = 8ns;  // sample delay
+  localparam int unsigned NStress = 300;  // requests in the random test
+  localparam int unsigned NMem    = 300;  // requests in the memory test
 
   logic clk = 0, rst_n = 0;
   always #(TCLK/2) clk = ~clk;
 
-  // Free-running cycle counter, for the latency phase below.
+  // Cycle counter for the latency check.
   int unsigned cyc = 0;
   always_ff @(posedge clk) cyc <= cyc + 1;
 
   // ------------------------------------------------------------------------------------------------
-  // Stress stack: rand master -> cut -> rand slave, checked on both sides
+  // Random test: master -> cut -> slave
   // ------------------------------------------------------------------------------------------------
 
-  TileLink #(.cfg(Cfg)) up (.clk_i(clk));  // master side of the DUT
-  TileLink #(.cfg(Cfg)) dn (.clk_i(clk));  // slave side of the DUT
+  TileLink #(.cfg(Cfg)) up (.clk_i(clk));  // master side
+  TileLink #(.cfg(Cfg)) dn (.clk_i(clk));  // slave side
 
   tl_req_t up_req, dn_req;
   tl_rsp_t up_rsp, dn_rsp;
-  `TL_ASSIGN_TO_REQ(up_req, up)     // master's A + d_ready  -> subordinate port
-  `TL_ASSIGN_FROM_RESP(up, up_rsp)  // subordinate port's D + a_ready -> master
-  `TL_ASSIGN_FROM_REQ(dn, dn_req)   // manager port's A + d_ready -> slave
-  `TL_ASSIGN_TO_RESP(dn_rsp, dn)    // slave's D + a_ready -> manager port
+  `TL_ASSIGN_TO_REQ(up_req, up)
+  `TL_ASSIGN_FROM_RESP(up, up_rsp)
+  `TL_ASSIGN_FROM_REQ(dn, dn_req)
+  `TL_ASSIGN_TO_RESP(dn_rsp, dn)
 
   tl_cut #(.cfg(Cfg)) i_dut_stress (
     .clk_i     (clk),
@@ -61,13 +52,13 @@ module tb_tl_cut;
     .mst_rsp_i (dn_rsp)
   );
 
-  // Fatal(0): the testbench checks `n_violations` itself, on both sides of the DUT.
+  // One checker per side. Fatal(0) so the test can count violations.
   tl_assert #(.cfg(Cfg), .Level(UH), .Fatal(1'b0), .LogStyle(`TL_DIM), .LogReset(`TL_RST)) i_chk_up (
     .clk_i(clk), .rst_ni(rst_n), .tl_req_i(up_req), .tl_rsp_i(up_rsp));
   tl_assert #(.cfg(Cfg), .Level(UH), .Fatal(1'b0), .LogStyle(`TL_DIM), .LogReset(`TL_RST)) i_chk_dn (
     .clk_i(clk), .rst_ni(rst_n), .tl_req_i(dn_req), .tl_rsp_i(dn_rsp));
 
-  // Handshake counters: a lossless, non-duplicating cut moves exactly as many beats out as in.
+  // Accepted beats per side. Must match.
   int unsigned up_a_beats = 0, dn_a_beats = 0, up_d_beats = 0, dn_d_beats = 0;
   always_ff @(posedge clk) begin
     if (rst_n) begin
@@ -79,18 +70,17 @@ module tb_tl_cut;
   end
 
   // ------------------------------------------------------------------------------------------------
-  // Memory stack: rand master -> cut -> golden memory, with monitor + scoreboard on the master side
+  // Memory test: master -> cut -> tl_sim_mem, scoreboard on the master side
   // ------------------------------------------------------------------------------------------------
 
-  TileLink #(.cfg(Cfg)) mup (.clk_i(clk));  // master side of the second DUT
+  TileLink #(.cfg(Cfg)) mup (.clk_i(clk));  // master side
 
   tl_req_t mup_req, mem_req;
   tl_rsp_t mup_rsp, mem_rsp;
   `TL_ASSIGN_TO_REQ(mup_req, mup)
   `TL_ASSIGN_FROM_RESP(mup, mup_rsp)
 
-  // The manager port drives the golden memory directly, struct to struct — the first purely
-  // struct-ported RTL-to-RTL connection in the repo, no interface and no assign macros in between.
+  // The cut connects to the memory directly with structs.
   tl_cut #(.cfg(Cfg)) i_dut_mem (
     .clk_i     (clk),
     .rst_ni    (rst_n),
@@ -108,7 +98,7 @@ module tb_tl_cut;
   tl_assert #(.cfg(Cfg), .Level(UH), .Fatal(1'b0), .LogStyle(`TL_DIM), .LogReset(`TL_RST)) i_chk_mem (
     .clk_i(clk), .rst_ni(rst_n), .tl_req_i(mem_req), .tl_rsp_i(mem_rsp));
 
-  // Cycle of the most recent handshake on each side, for the latency phase.
+  // Cycle of the last accepted beat on each side.
   int unsigned mup_a_cyc = 0, mem_a_cyc = 0, mem_d_cyc = 0, mup_d_cyc = 0;
   always_ff @(posedge clk) begin
     if (rst_n) begin
@@ -128,11 +118,10 @@ module tb_tl_cut;
   mailbox #(a_beat_t) a_mbx = new();
   mailbox #(d_beat_t) d_mbx = new();
 
-  // Stress stack: 4 outstanding against an out-of-order slave that stalls both channels.
+  // Random test: 4 in flight, out-of-order slave.
   typedef tl_rand_master #(.cfg(Cfg), .Level(UH), .TA(TA), .TT(TT), .MaxOutstanding(4)) stress_mst_t;
   typedef tl_rand_slave  #(.cfg(Cfg), .TA(TA), .TT(TT), .MaxOutstanding(4), .OutOfOrder(1)) slave_t;
-  // Memory stack: the golden-memory scoreboard predicts in-order, single-outstanding responses, and a
-  // 256-byte window makes Puts and Gets collide so read-back is actually checked.
+  // Memory test: one in flight for the scoreboard; a 256-byte range makes reads hit earlier writes.
   typedef tl_rand_master #(.cfg(Cfg), .Level(UH), .TA(TA), .TT(TT), .MemOpsOnly(1'b1),
                            .AddrSpaceBytes(256), .MaxOutstanding(1)) mem_mst_t;
   typedef tl_monitor    #(.cfg(Cfg), .TA(TA), .TT(TT)) monitor_t;
@@ -156,7 +145,7 @@ module tb_tl_cut;
     mon     = new(mup, a_mbx, d_mbx);
     sb      = new(a_mbx, d_mbx);
 
-    // Idle every agent before reset is released, so neither stack ever presents an X-valued `valid`.
+    // Idle all agents before reset ends, so no `valid` is X.
     mst.reset();
     slv.reset();
     mem_mst.reset();
@@ -165,12 +154,12 @@ module tb_tl_cut;
     rst_n = 1'b1;
     @(posedge clk);
 
-    mon.monitor();            // background A/D sampling on the memory stack's master side
-    fork sb.run(); join_none; // background checking loop
-    fork slv.run(); join_none;  // serve the stress stack forever
+    mon.monitor();
+    fork sb.run(); join_none;
+    fork slv.run(); join_none;
 
-    // ---- random TL-UH traffic through the cut, checked on both sides ----
-    mst.run(NStress);           // returns only once every response has been drained
+    // ---- random traffic ----
+    mst.run(NStress);           // returns after the last response
     repeat (10) @(posedge clk);
     tc.check((i_chk_up.n_violations == 0) && (i_chk_dn.n_violations == 0),
              $sformatf("%0d random TL-UH messages, 4 outstanding -> checkers silent both sides",
@@ -181,7 +170,7 @@ module tb_tl_cut;
              $sformatf("A %0d/%0d, D %0d/%0d up/down",
                        up_a_beats, dn_a_beats, up_d_beats, dn_d_beats));
 
-    // ---- payload integrity end to end: read back what was written, through the cut ----
+    // ---- memory traffic ----
     n_msgs0   = sb.n_msgs;
     n_errors0 = sb.n_errors;
     void'($urandom(1));
@@ -193,14 +182,14 @@ module tb_tl_cut;
              $sformatf("checked %0d messages, %0d scoreboard errors",
                        sb.n_msgs - n_msgs0, sb.n_errors - n_errors0));
 
-    // ---- latency: the cut must register both channels, not pass them through ----
+    // ---- latency: both channels are registered ----
     rd         = new;
     rd.opcode  = Get;
-    rd.size    = 3'd2;            // one 4-byte beat...
-    rd.source  = '0;              // ...MaxOutstanding(1) leaves source 0 the only legal ID
-    rd.address = 32'h0000_0040;   // inside the traffic window, aligned
-    rd.mask    = '1;              // natural mask for a full-width aligned access
-    mem_mst.send_directed(rd);    // blocks until the response has been drained
+    rd.size    = 3'd2;            // one 4-byte beat
+    rd.source  = '0;              // the only source ID in use
+    rd.address = 32'h0000_0040;
+    rd.mask    = '1;
+    mem_mst.send_directed(rd);    // returns after the response
     repeat (2) @(posedge clk);
     tc.check((mem_a_cyc > mup_a_cyc) && (mup_d_cyc > mem_d_cyc),
              "single Get on a quiescent bus -> both channels registered, not combinational",
@@ -210,7 +199,7 @@ module tb_tl_cut;
     tc.finish();
   end
 
-  // Safety timeout — always a failure, never a silent pass.
+  // Timeout counts as a failure.
   initial begin
     #10ms;
     tc.abort("timeout");

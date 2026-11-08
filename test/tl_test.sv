@@ -1,26 +1,11 @@
-// TileLink DV package (Layer 1). Native SystemVerilog — no UVM, no cocotb — so the components are
-// reusable across simulators. Confirmed to run on Verilator 5.050 with `--binary --timing --assert`.
+// TileLink DV package, plain SystemVerilog (runs on Verilator 5.050).
 //
-// Contents:
-//   * `tl_a_beat` / `tl_d_beat` : plain transaction data classes (no `rand`, no signal handles).
-//   * `tl_driver`               : low-level pin wiggler over a `virtual TileLink` interface. One
-//                                 class serves both sides — master tasks (`send_a`/`recv_d`) and
-//                                 slave tasks (`recv_a`/`send_d`) touch disjoint signals, so a master
-//                                 and a slave agent may share the same bus.
-//   * `tl_rand_master`          : issues legal random A messages, hand-rolled with `$urandom_range`
-//                                 (portable to every simulator, per the DV plan), and drains their D
-//                                 responses. Up to `MaxOutstanding` messages in flight via a source-ID
-//                                 pool (concurrent, out-of-order tolerant); depth 1 = single-outstanding.
-//   * `tl_rand_slave`           : accepts A into a pending queue and returns protocol-correct D from a
-//                                 separate thread (echoes opcode/size/source, random data, random
-//                                 `denied`) — up to `MaxOutstanding` accepted, optionally answered out
-//                                 of order — with random ready/response back-pressure.
-//   * `tl_monitor`              : passive; streams every accepted A/D beat into two mailboxes.
-//   * `tl_scoreboard`           : keeps a byte-accurate golden memory and checks every response's
-//                                 correspondence + read data (paired with the `tl_sim_mem` slave).
-//
-// Legality is generated up-front here so a `bind`-ed `tl_assert` stays silent on this traffic; the
-// checker remains the source of truth for what "legal" means.
+//   `tl_a_beat`, `tl_d_beat` : one beat on A / D
+//   `tl_driver`              : drives and samples a `virtual TileLink`, for either side of the bus
+//   `tl_rand_master`         : sends legal random requests, up to `MaxOutstanding` in flight
+//   `tl_rand_slave`          : answers requests, optionally out of order, with random stalls
+//   `tl_monitor`             : sends every accepted A/D beat to two mailboxes
+//   `tl_scoreboard`          : checks responses against its own copy of memory
 
 `include "tilelink/typedef.svh"
 
@@ -32,8 +17,7 @@ package tl_test;
   // Transactions
   // ------------------------------------------------------------------------------------------------
 
-  /// One beat on the A channel. Field names drop the `a_` prefix; the driver maps them to the flat
-  /// interface signals (`opcode` -> `a_opcode`, ...).
+  /// One beat on the A channel.
   class tl_a_beat #(
     parameter tl_cfg_t cfg = TlDefaultCfg
   );
@@ -67,8 +51,8 @@ package tl_test;
   // Low-level driver
   // ------------------------------------------------------------------------------------------------
 
-  /// Drives/samples a single `TileLink` interface. `TA` is the stimulus application delay after the
-  /// clock edge, `TT` the sampling (test) time within the cycle — the AXI_BUS_DV timing idiom.
+  /// Drives and samples one `TileLink` interface. Outputs change `TA` after the clock edge; inputs
+  /// are sampled `TT` after it.
   class tl_driver #(
     parameter tl_cfg_t cfg = TlDefaultCfg,
     parameter time     TA  = 0ns,
@@ -83,7 +67,7 @@ package tl_test;
       this.tl = tl;
     endfunction
 
-    /// Idle everything the master owns (A payload + a_valid + d_ready).
+    /// Idle the master's signals.
     function void reset_master();
       tl.a_opcode  <= Get;
       tl.a_param   <= '0;
@@ -97,7 +81,7 @@ package tl_test;
       tl.d_ready   <= 1'b0;
     endfunction
 
-    /// Idle everything the slave owns (D payload + d_valid + a_ready).
+    /// Idle the slave's signals.
     function void reset_slave();
       tl.a_ready   <= 1'b0;
       tl.d_opcode  <= AccessAck;
@@ -114,7 +98,7 @@ package tl_test;
     task cycle_start; #TT; endtask
     task cycle_end;   @(posedge tl.clk_i); endtask
 
-    /// Master: present one A beat, block until it is accepted.
+    /// Master: send one A beat and wait until it is accepted.
     task send_a(input a_beat_t b);
       tl.a_opcode  <= #TA b.opcode;
       tl.a_param   <= #TA b.param;
@@ -139,7 +123,7 @@ package tl_test;
       tl.a_valid   <= #TA 1'b0;
     endtask
 
-    /// Slave: assert a_ready and capture one A beat.
+    /// Slave: receive one A beat.
     task recv_a(output a_beat_t b);
       tl.a_ready <= #TA 1'b1;
       cycle_start();
@@ -157,7 +141,7 @@ package tl_test;
       tl.a_ready <= #TA 1'b0;
     endtask
 
-    /// Slave: present one D beat, block until it is accepted.
+    /// Slave: send one D beat and wait until it is accepted.
     task send_d(input d_beat_t b);
       tl.d_opcode  <= #TA b.opcode;
       tl.d_param   <= #TA b.param;
@@ -182,7 +166,7 @@ package tl_test;
       tl.d_valid   <= #TA 1'b0;
     endtask
 
-    /// Master: assert d_ready and capture one D beat.
+    /// Master: receive one D beat.
     task recv_d(output d_beat_t b);
       tl.d_ready <= #TA 1'b1;
       cycle_start();
@@ -200,7 +184,7 @@ package tl_test;
       tl.d_ready <= #TA 1'b0;
     endtask
 
-    /// Passive: capture the next accepted A beat (for a monitor/scoreboard).
+    /// Passive: wait for the next accepted A beat.
     task mon_a(output a_beat_t b);
       cycle_start();
       while (!(tl.a_valid && tl.a_ready)) begin cycle_end(); cycle_start(); end
@@ -216,7 +200,7 @@ package tl_test;
       cycle_end();
     endtask
 
-    /// Passive: capture the next accepted D beat (for a monitor/scoreboard).
+    /// Passive: wait for the next accepted D beat.
     task mon_d(output d_beat_t b);
       cycle_start();
       while (!(tl.d_valid && tl.d_ready)) begin cycle_end(); cycle_start(); end
@@ -237,39 +221,32 @@ package tl_test;
   // Random master
   // ------------------------------------------------------------------------------------------------
 
-  /// Issues legal random A messages for the configured conformance level and drains their responses.
-  /// Up to `MaxOutstanding` messages may be in flight at once: a requester thread issues A messages
-  /// (each drawing a distinct source from a pool that caps the depth), and a responder thread drains
-  /// their D responses and frees the source. Tolerant of out-of-order D. Depth 1 = single-outstanding.
+  /// Sends legal random requests and receives their responses, in any order. Each request takes a
+  /// free source ID; the number of IDs limits how many are in flight.
   class tl_rand_master #(
     parameter tl_cfg_t     cfg           = TlDefaultCfg,
     parameter tl_level_e   Level         = UH,
     parameter time         TA            = 0ns,
     parameter time         TT            = 0ns,
     parameter int unsigned MaxBurstBeats  = 4,
-    parameter int unsigned CorruptPct     = 0,  // chance a data-bearing A beat sets `corrupt`
-    parameter bit          MemOpsOnly     = 0,  // restrict to Get/PutFull/PutPartial (no atomics/hints)
-    parameter int unsigned AddrSpaceBytes = 0,  // confine addresses to [0,N) (power of two, >= max
-                                                // access); 0 = full address space. A small window
-                                                // makes Puts and Gets collide so a golden-memory
-                                                // scoreboard actually checks write-then-read-back.
-    parameter int unsigned MaxOutstanding = 1   // max in-flight A messages; the source-ID pool caps
-                                                // this at 2**MstWidth. 1 = single-outstanding.
+    parameter int unsigned CorruptPct     = 0,  // % of data beats with `corrupt` set
+    parameter bit          MemOpsOnly     = 0,  // only Get / PutFullData / PutPartialData
+    parameter int unsigned AddrSpaceBytes = 0,  // keep addresses below N (power of two); 0 = no limit.
+                                                // A small range makes reads hit earlier writes.
+    parameter int unsigned MaxOutstanding = 1   // max requests in flight, at most 2**MstWidth
   );
-    // Field types (addr_t, size_t, source_t, sink_t, mask_t, data_t) from the shared width macros.
     `TL_TYPEDEF_FIELDS_ANON_T(cfg)
 
     typedef tl_a_beat #(.cfg(cfg)) a_beat_t;
     typedef tl_d_beat #(.cfg(cfg)) d_beat_t;
     typedef tl_driver #(.cfg(cfg), .TA(TA), .TT(TT)) drv_t;
 
-    // Number of distinct source IDs the pool draws from = the effective outstanding cap.
+    // Number of source IDs in use.
     localparam int unsigned NumSrc = (MaxOutstanding < (2**cfg.MstWidth)) ? MaxOutstanding
                                                                           : (2**cfg.MstWidth);
 
     drv_t drv;
-    // Free-list of source IDs. `get()` blocks when empty, so it both bounds the outstanding depth and
-    // guarantees a source is never reused while its response is still in flight.
+    // Free source IDs. `get()` blocks when none is free.
     mailbox #(int unsigned) free_src;
 
     function new(virtual TileLink #(.cfg(cfg)) tl);
@@ -278,14 +255,13 @@ package tl_test;
       init_src_pool();
     endfunction
 
-    /// (Re)fill the source pool with IDs 0..NumSrc-1 (draining any stale entries first).
+    /// Empty the pool, then fill it with IDs 0..NumSrc-1.
     function void init_src_pool();
       int unsigned s;
-      // Drain any stale entries. The empty body is deliberate — the semicolon sits on its own line
-      // so the refill loop below can never be mistaken for this loop's body.
+      // Empty loop body on purpose.
       while (free_src.try_get(s) > 0)
         ;
-      for (int unsigned i = 0; i < NumSrc; i++) void'(free_src.try_put(i));  // unbounded: never fails
+      for (int unsigned i = 0; i < NumSrc; i++) void'(free_src.try_put(i));
     endfunction
 
     function void reset();
@@ -293,7 +269,7 @@ package tl_test;
       init_src_pool();
     endfunction
 
-    /// Natural contiguous byte-lane mask for a naturally aligned access (spec Sec 4.5).
+    /// Byte lanes used by an aligned access (§4.5).
     function automatic mask_t nat_mask(size_t size, addr_t addr);
       mask_t       m   = '0;
       int unsigned n   = 1 << size;
@@ -303,14 +279,13 @@ package tl_test;
       return m;
     endfunction
 
-    /// Build one legal A message descriptor (data varies per beat inside `send_msg`).
+    /// Make one legal random request.
     function automatic a_beat_t rand_a_beat();
       a_beat_t     b = new;
       a_opcode_e   op;
       int unsigned max_size;
       size_t       size;
-      // Pick a legal opcode for the level. `MemOpsOnly` and TL-UL both restrict to the three
-      // memory-mapped opcodes (a golden-memory scoreboard only models Get/Put data integrity).
+      // TL-UL and `MemOpsOnly` allow only Get and Put.
       if (MemOpsOnly || (Level == UL)) begin
         case ($urandom_range(0, 2))
           0:       op = Get;
@@ -327,27 +302,27 @@ package tl_test;
           default: op = Intent;
         endcase
       end
-      // TL-UL is single-beat; TL-UH may burst up to MaxBurstBeats.
+      // TL-UL: one beat. TL-UH: up to MaxBurstBeats.
       max_size = (Level == UL) ? $clog2(cfg.DataWidth) : $clog2(cfg.DataWidth) + $clog2(MaxBurstBeats);
       size     = size_t'($urandom_range(0, max_size));
 
       b.opcode  = op;
       b.param   = '0;
       b.size    = size;
-      b.source  = '0;  // stamped by the requester thread from the source-ID pool
-      // Confine to the address window (if any), then align down to 2**size.
+      b.source  = '0;  // set later from the source pool
+      // Limit to the address range, then align to the size.
       b.address = addr_t'($urandom);
       if (AddrSpaceBytes != 0) b.address = b.address & addr_t'(AddrSpaceBytes - 1);
       b.address = b.address & ~((addr_t'(1) << size) - 1);
       b.mask    = (op == PutPartialData) ? (nat_mask(size, b.address) & mask_t'($urandom))
                                          : nat_mask(size, b.address);
       b.data    = $urandom;
-      // Optionally corrupt a data-bearing beat (roll in [1,100] so the 0% default is a clean miss).
+      // Roll 1..100, so 0% never sets it.
       b.corrupt = a_opcode_has_data(op) && ($urandom_range(1, 100) <= CorruptPct);
       return b;
     endfunction
 
-    /// Drive one full A message (all its beats). Does not touch the D channel.
+    /// Send all beats of one request.
     task automatic send_a_msg(input a_beat_t b);
       int unsigned a_nb = tl_num_beats(a_opcode_has_data(b.opcode), int'(b.size), cfg.DataWidth);
       for (int unsigned i = 0; i < a_nb; i++) begin
@@ -359,14 +334,12 @@ package tl_test;
         bb.address = b.address;
         bb.mask    = b.mask;
         bb.corrupt = b.corrupt;
-        bb.data    = b.data + i;  // vary data per beat; control stays constant (a_burst_const)
+        bb.data    = b.data + i;  // only data changes between beats
         drv.send_a(bb);
       end
     endtask
 
-    /// Receive one full D message (its beats are contiguous on the channel) and return its source.
-    /// Derives the beat count from the first beat, so it keys on whatever source arrives and thus
-    /// tolerates out-of-order responses across sources.
+    /// Receive all beats of the next response, whichever source it is for, and return its source.
     task automatic recv_d_msg(output int unsigned src);
       d_beat_t     db;
       int unsigned d_nb;
@@ -376,24 +349,22 @@ package tl_test;
       for (int unsigned i = 1; i < d_nb; i++) drv.recv_d(db);
     endtask
 
-    /// Blocking single message: drive the A burst, then drain its D. Used by the directed helper.
+    /// Send one request, then receive its response.
     task automatic send_msg(input a_beat_t b);
       int unsigned src;
       send_a_msg(b);
       recv_d_msg(src);
     endtask
 
-    /// Run `n_txn` random messages with up to `MaxOutstanding` in flight. A requester thread issues A
-    /// messages (each drawing a free source from the pool, blocking at the depth cap); a responder
-    /// thread drains their D responses and returns the source to the pool. Tolerates out-of-order D.
+    /// Send `n_txn` random requests and wait for all responses.
     task automatic run(input int unsigned n_txn);
       fork
         begin : requester
           for (int unsigned i = 0; i < n_txn; i++) begin
             int unsigned src;
             a_beat_t     b = rand_a_beat();
-            repeat ($urandom_range(0, 2)) drv.cycle_end();  // idle: a_valid stays low
-            free_src.get(src);                              // blocks while MaxOutstanding are in flight
+            repeat ($urandom_range(0, 2)) drv.cycle_end();  // random idle cycles
+            free_src.get(src);                              // waits for a free source
             b.source = source_t'(src);
             send_a_msg(b);
           end
@@ -408,7 +379,7 @@ package tl_test;
       join
     endtask
 
-    /// Directed helper: send exactly this beat (e.g. an illegal one for a negative test).
+    /// Send exactly this request, e.g. an illegal one.
     task automatic send_directed(input a_beat_t b);
       send_msg(b);
     endtask
@@ -418,18 +389,16 @@ package tl_test;
   // Random slave
   // ------------------------------------------------------------------------------------------------
 
-  /// Accepts A messages and returns protocol-correct D responses, with up to `MaxOutstanding`
-  /// accepted-but-unanswered at once (a_ready back-pressure when full). Responses go out in request
-  /// order by default, or in random order when `OutOfOrder` is set.
+  /// Accepts requests and sends legal responses, in order or (with `OutOfOrder`) in random order.
+  /// Holds up to `MaxOutstanding` unanswered requests.
   class tl_rand_slave #(
     parameter tl_cfg_t     cfg            = TlDefaultCfg,
     parameter time         TA             = 0ns,
     parameter time         TT             = 0ns,
-    parameter int unsigned DeniedPct      = 10,  // chance a response is `denied`
-    parameter int unsigned MaxStall       = 3,   // max random ready/response back-pressure, in cycles
-    parameter int unsigned MaxOutstanding = 1,   // accepted-but-unanswered request cap (a_ready
-                                                 // back-pressure when full). 1 = single-outstanding.
-    parameter bit          OutOfOrder     = 0    // 1 = answer pending requests in random order
+    parameter int unsigned DeniedPct      = 10,  // % of responses with `denied` set
+    parameter int unsigned MaxStall       = 3,   // max random stall, in cycles
+    parameter int unsigned MaxOutstanding = 1,   // max unanswered requests
+    parameter bit          OutOfOrder     = 0    // answer requests in random order
   );
 
     typedef tl_a_beat #(.cfg(cfg)) a_beat_t;
@@ -437,7 +406,7 @@ package tl_test;
     typedef tl_driver #(.cfg(cfg), .TA(TA), .TT(TT)) drv_t;
 
     drv_t    drv;
-    // Accepted requests awaiting a D response (first beat of each message carries source/size/opcode).
+    // Unanswered requests (first beat of each).
     a_beat_t pend_q[$];
 
     function new(virtual TileLink #(.cfg(cfg)) tl);
@@ -449,21 +418,21 @@ package tl_test;
       pend_q.delete();
     endfunction
 
-    /// Accept A messages into the pending queue, back-pressuring a_ready when it is full.
+    /// Accept requests while there is room.
     task automatic accept();
       forever begin
         a_beat_t     ab;
         int unsigned a_nb;
-        wait (pend_q.size() < MaxOutstanding);                  // room to accept another message
-        repeat ($urandom_range(0, MaxStall)) drv.cycle_end();  // A back-pressure: a_ready stays low
+        wait (pend_q.size() < MaxOutstanding);
+        repeat ($urandom_range(0, MaxStall)) drv.cycle_end();  // random stall
         drv.recv_a(ab);
         a_nb = tl_num_beats(a_opcode_has_data(ab.opcode), int'(ab.size), cfg.DataWidth);
-        for (int unsigned i = 1; i < a_nb; i++) drv.recv_a(ab);  // consume remaining request beats
+        for (int unsigned i = 1; i < a_nb; i++) drv.recv_a(ab);  // rest of the burst
         pend_q.push_back(ab);
       end
     endtask
 
-    /// Answer pending requests with protocol-correct D bursts (in request order, or random if OoO).
+    /// Answer unanswered requests.
     task automatic respond();
       forever begin
         a_beat_t     ab;
@@ -478,9 +447,9 @@ package tl_test;
 
         dop  = a_to_d_opcode(ab.opcode);
         d_nb = tl_num_beats(d_opcode_has_data(dop), int'(ab.size), cfg.DataWidth);
-        deny = ($urandom_range(1, 100) <= DeniedPct);  // one decision for the whole burst (d_burst_const)
+        deny = ($urandom_range(1, 100) <= DeniedPct);  // same for every beat of the burst
 
-        repeat ($urandom_range(0, MaxStall)) drv.cycle_end();  // response latency: d_valid stays low
+        repeat ($urandom_range(0, MaxStall)) drv.cycle_end();  // random latency
         for (int unsigned i = 0; i < d_nb; i++) begin
           d_beat_t db = new;
           db.opcode  = dop;
@@ -489,14 +458,14 @@ package tl_test;
           db.source  = ab.source;
           db.sink    = '0;
           db.denied  = deny;
-          db.corrupt = deny && d_opcode_has_data(dop);  // denied data must be marked corrupt
+          db.corrupt = deny && d_opcode_has_data(dop);  // denied data must be corrupt
           db.data    = $urandom;
           drv.send_d(db);
         end
       end
     endtask
 
-    /// Serve requests forever, accepting and responding concurrently (up to MaxOutstanding in flight).
+    /// Serve requests forever.
     task automatic run();
       fork
         accept();
@@ -509,9 +478,8 @@ package tl_test;
   // Passive monitor
   // ------------------------------------------------------------------------------------------------
 
-  /// Watches a bus and streams every *accepted* A and D beat into two mailboxes, for a scoreboard or
-  /// coverage collector. Purely passive — drives nothing, so it can share the bus with any master and
-  /// slave. `monitor()` spawns two background sampling loops and returns.
+  /// Puts every accepted A and D beat into a mailbox. Drives nothing. `monitor()` starts in the
+  /// background and returns.
   class tl_monitor #(
     parameter tl_cfg_t cfg = TlDefaultCfg,
     parameter time     TA  = 0ns,
@@ -542,17 +510,14 @@ package tl_test;
   endclass
 
   // ------------------------------------------------------------------------------------------------
-  // Scoreboard (end-to-end data integrity against a golden memory)
+  // Scoreboard
   // ------------------------------------------------------------------------------------------------
 
-  /// Consumes the monitor's A/D beat streams, keeps its own byte-accurate golden memory, and checks
-  /// every response: opcode/size/source correspondence, never-denied, and — for reads — the returned
-  /// data against what earlier writes stored.
+  /// Reads the monitor's beats, keeps its own copy of memory, and checks each response: opcode,
+  /// size, source, not denied, and read data.
   ///
-  /// Scope: Get / PutFullData / PutPartialData (the memory-mapped opcodes a plain RAM slave serves,
-  /// matching `tl_sim_mem` and a `MemOpsOnly` master). Assumes responses come back in request order,
-  /// as produced by `tl_rand_master` run at `MaxOutstanding == 1`; a multi-outstanding / out-of-order
-  /// scoreboard (keyed by source) is future work.
+  /// Supports Get, PutFullData and PutPartialData only. Expects responses in request order, so use it
+  /// with one request in flight.
   class tl_scoreboard #(
     parameter tl_cfg_t cfg = TlDefaultCfg
   );
@@ -565,13 +530,12 @@ package tl_test;
     mailbox #(a_beat_t)  a_mbx;
     mailbox #(d_beat_t)  d_mbx;
 
-    int unsigned n_msgs   = 0;  // full D messages checked
+    // The testbench turns these counts into pass/fail.
+    int unsigned n_msgs   = 0;  // responses checked
     int unsigned n_beats  = 0;  // D beats checked
     int unsigned n_errors = 0;
 
-    // Optional styling for the mismatch lines below: `log_style` is emitted before each one and
-    // `log_reset` after it. Empty by default, so this VIP prints plain text wherever it is reused;
-    // this repo's testbenches set them from tb/include/log.svh to dim expected self-test noise.
+    // Optional text printed before and after each error line (e.g. ANSI color codes).
     string log_style = "";
     string log_reset = "";
 
@@ -584,7 +548,7 @@ package tl_test;
       return gmem.exists(a) ? gmem[a] : 8'h00;
     endfunction
 
-    /// Natural contiguous byte-lane mask for a naturally aligned access (spec Sec 4.5).
+    /// Byte lanes used by an aligned access (§4.5).
     function automatic mask_t nat_mask(input size_t size, input addr_t addr);
       mask_t       m   = '0;
       int unsigned n   = 1 << size;
@@ -594,7 +558,7 @@ package tl_test;
       return m;
     endfunction
 
-    /// Apply one write beat (Put*) to the golden memory; a no-op for reads.
+    /// Apply one Put beat to memory. Other opcodes do nothing.
     function automatic void apply_write_beat(input a_opcode_e op, input addr_t base,
                                              input int unsigned idx, input a_beat_t b);
       if ((op == PutFullData) || (op == PutPartialData))
@@ -602,7 +566,7 @@ package tl_test;
           if (b.mask[l]) gmem[base + idx*ByteW + l] = b.data[8*l +: 8];
     endfunction
 
-    /// Check one D beat against the prediction for this message.
+    /// Check one D beat against the expected response.
     function automatic void check_d_beat(input a_beat_t a0, input addr_t base, input int unsigned idx,
                                          input d_beat_t d, input d_opcode_e dop);
       n_beats++;
@@ -626,7 +590,7 @@ package tl_test;
         $display("%s[tl_scoreboard] ERROR: src %0d: unexpected denied response%s",
                  log_style, a0.source, log_reset);
       end
-      // Data check for reads: compare only the request's active byte lanes.
+      // Reads: compare only the requested byte lanes.
       if (d_opcode_has_data(dop)) begin
         mask_t am = nat_mask(a0.size, a0.address);
         for (int unsigned l = 0; l < ByteW; l++)
@@ -641,7 +605,7 @@ package tl_test;
       end
     endfunction
 
-    /// Reassemble each A message, update the golden memory, then check its D response.
+    /// For each request: update memory, then check the response.
     task automatic run();
       a_beat_t a0;
       forever begin
@@ -671,9 +635,6 @@ package tl_test;
         n_msgs++;
       end
     endtask
-
-    // No verdict function here on purpose: `n_msgs` / `n_beats` / `n_errors` are the raw counts, and
-    // the testbench turns them into a pass or fail through `tl_testcase`. One place decides.
   endclass
 
 endpackage

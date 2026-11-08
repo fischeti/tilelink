@@ -1,23 +1,12 @@
-// TileLink behavioral golden memory slave (Layer 1, Phase 3). Struct-ported, so it can either stand
-// in as a known-good reference slave for a struct-ported DUT, or sit on the DV `TileLink` interface
-// bridged with the `TL_ASSIGN_*` macros. Byte-addressable backing store: a Get reads back exactly
-// what a prior Put wrote, so a paired `tl_scoreboard` can predict every response.
+// Simulation memory slave (struct-ported). Handles one request at a time.
 //
-// Opcode support (TL-UL / TL-UH):
-//   * Get                          -> AccessAckData with the stored bytes (single- or multi-beat).
-//   * PutFullData / PutPartialData -> writes the masked byte lanes, answers AccessAck.
-//   * Intent                       -> HintAck, no memory effect.
-//   * ArithmeticData / LogicalData -> answered `denied` (this model is a plain RAM; atomics are an
-//                                     unsupported device capability). Data-integrity checking of
-//                                     atomics is out of Phase-3 scope — they stay protocol-checked by
-//                                     tl_assert.
-// A memory op is never denied, so the golden model is fully predictable. One message at a time: all A
-// beats are accepted (S_REQ) before any D beat is driven (S_RESP), mirroring the single-outstanding
-// tl_rand_master.
+//   Get                         -> AccessAckData with the stored bytes (unwritten bytes read 0)
+//   PutFullData, PutPartialData -> writes the masked bytes, AccessAck
+//   Intent                      -> HintAck
+//   ArithmeticData, LogicalData -> denied (not supported)
 //
-// `inject_i` self-test hook: while high, corrupts (bitwise-inverts) the data of the *next* read
-// response beat — once — so a paired scoreboard is proven to actually catch a data mismatch. Tie it
-// low in normal use; a testbench raises it for one deliberate phase.
+// `inject_i`: while high, inverts the data of the next read beat once, to test that a scoreboard
+// catches it. Tie low in normal use.
 
 `include "tilelink/typedef.svh"
 `include "common_cells/registers.svh"
@@ -29,7 +18,7 @@ module tl_sim_mem #(
 ) (
   input  logic clk_i,
   input  logic rst_ni,
-  input  logic inject_i,  // self-test hook, see header; tie low in normal use
+  input  logic inject_i,  // see header
   input  req_t req_i,
   output rsp_t rsp_o
 );
@@ -37,28 +26,27 @@ module tl_sim_mem #(
   `TL_TYPEDEF_FIELDS_ANON_T(cfg)
   localparam int unsigned ByteW = cfg.DataWidth;
 
-  // Byte-addressable backing store; unwritten bytes read as zero.
+  // Memory, one entry per byte.
   logic [7:0] mem [addr_t];
   function automatic logic [7:0] rd_byte(input addr_t a);
     return mem.exists(a) ? mem[a] : 8'h00;
   endfunction
 
-  // One message at a time: accept all A beats (S_REQ), then drive all D beats (S_RESP).
+  // S_REQ: accept all A beats. S_RESP: send all D beats.
   typedef enum logic {S_REQ, S_RESP} st_e;
   st_e         st_d,       st_q;
   a_opcode_e   op_d,       op_q;
   size_t       size_d,     size_q;
   source_t     src_d,      src_q;
-  addr_t       base_d,     base_q;      // request address, truncated to the bus word
-  logic        denied_d,   denied_q;    // memory op -> 0; atomic (unsupported) -> 1
-  int unsigned anb_d,      anb_q;       // total A beats in the current message
-  int unsigned a_cnt_d,    a_cnt_q;     // A beats accepted so far
-  int unsigned dnb_d,      dnb_q;       // total D beats to send
-  int unsigned d_cnt_d,    d_cnt_q;     // D beats sent so far
-  logic        injected_d, injected_q;  // one-shot: the inject_i corruption has fired
+  addr_t       base_d,     base_q;      // request address, aligned to the bus word
+  logic        denied_d,   denied_q;    // set for atomics
+  int unsigned anb_d,      anb_q;       // A beats in the request
+  int unsigned a_cnt_d,    a_cnt_q;     // A beats accepted
+  int unsigned dnb_d,      dnb_q;       // D beats in the response
+  int unsigned d_cnt_d,    d_cnt_q;     // D beats sent
+  logic        injected_d, injected_q;  // `inject_i` has been used
 
-  // Per-beat request fields: taken from the first A beat, held for the rest of the message so
-  // multi-beat writes keep using the opening beat's opcode/size/base. `a_ack` is the A handshake.
+  // Request fields: from the current beat if it is the first, else from the saved first beat.
   logic      a_first;
   a_opcode_e a_op;
   size_t     a_sz;
@@ -70,7 +58,7 @@ module tl_sim_mem #(
   assign a_base  = a_first ? (req_i.a.address & ~addr_t'(ByteW-1)) : base_q;
   assign a_ack   = req_i.a_valid && rsp_o.a_ready;
 
-  // Combinational response outputs.
+  // Outputs.
   always_comb begin
     automatic d_opcode_e dop = a_to_d_opcode(op_q);
     rsp_o         = '0;
@@ -86,14 +74,13 @@ module tl_sim_mem #(
         automatic bit corrupt_beat = inject_i && !injected_q && (d_cnt_q == 0);
         for (int unsigned b = 0; b < ByteW; b++) begin
           automatic logic [7:0] v = rd_byte(base_q + d_cnt_q*ByteW + b);
-          rsp_o.d.data[8*b +: 8] = corrupt_beat ? ~v : v;  // inject: invert first read beat
+          rsp_o.d.data[8*b +: 8] = corrupt_beat ? ~v : v;
         end
       end
     end
   end
 
-  // Next-state logic: latch the message header on its first A beat, count beats, and hand over
-  // between accepting the request and driving the response.
+  // Next state.
   always_comb begin
     st_d       = st_q;
     op_d       = op_q;
@@ -123,7 +110,7 @@ module tl_sim_mem #(
           st_d     = S_RESP;
           a_cnt_d  = '0;
           d_cnt_d  = '0;
-          denied_d = (a_op == ArithmeticData) || (a_op == LogicalData);  // unsupported by a plain RAM
+          denied_d = (a_op == ArithmeticData) || (a_op == LogicalData);
           dnb_d    = tl_num_beats(d_opcode_has_data(dop), int'(a_sz), ByteW);
         end else begin
           a_cnt_d = a_cnt_q + 1;
@@ -131,7 +118,7 @@ module tl_sim_mem #(
       end
       S_RESP: if (req_i.d_ready) begin
         if (inject_i && !injected_q && d_opcode_has_data(a_to_d_opcode(op_q)) && !denied_q && (d_cnt_q == 0)) begin
-          injected_d = 1'b1;  // the corrupted first read beat was just accepted
+          injected_d = 1'b1;
         end
         if (d_cnt_q + 1 == dnb_q) begin
           st_d    = S_REQ;
@@ -156,11 +143,8 @@ module tl_sim_mem #(
   `FF(d_cnt_q,    d_cnt_d,    '0)
   `FF(injected_q, injected_d, 1'b0)
 
-  // Commit write data (Put*): masked byte lanes at this beat's offset within the message. The
-  // backing store is associative (dynamically sized) and cannot be an `FF` register, so it lives in
-  // its own sequential block, separate from the FSM state above. The write is blocking because
-  // IEEE 1800 6.21 forbids non-blocking assignment to a dynamically-sized variable; this block does
-  // nothing else, so there is no blocking/non-blocking mixing to worry about.
+  // Write Put data. Blocking assignment, because IEEE 1800 §6.21 forbids non-blocking assignment to
+  // an associative array.
   always_ff @(posedge clk_i) begin
     if (a_ack && ((a_op == PutFullData) || (a_op == PutPartialData))) begin
       for (int unsigned b = 0; b < ByteW; b++) begin
