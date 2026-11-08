@@ -7,11 +7,11 @@
 `include "tilelink/typedef.svh"
 
 module tl_cut #(
-  parameter  tl_pkg::tl_cfg_t cfg      = tl_pkg::TlDefaultCfg,
-  localparam type             req_t    = `TL_REQ_T(cfg),
-  localparam type             rsp_t    = `TL_RSP_T(cfg),
-  localparam type             chan_a_t = `TL_CHAN_A_T(cfg),
-  localparam type             chan_d_t = `TL_CHAN_D_T(cfg)
+  parameter  tl_pkg::tl_cfg_t Cfg      = tl_pkg::TlDefaultCfg,
+  localparam type             req_t    = `TL_REQ_T(Cfg),
+  localparam type             rsp_t    = `TL_RSP_T(Cfg),
+  localparam type             chan_a_t = `TL_CHAN_A_T(Cfg),
+  localparam type             chan_d_t = `TL_CHAN_D_T(Cfg)
 ) (
   input  logic clk_i,
   input  logic rst_ni,
@@ -30,32 +30,32 @@ module tl_cut #(
 
   // A channel: subordinate port -> manager port.
   cc_spill_register #(
-    .data_t (chan_a_t)
+    .data_t(chan_a_t)
   ) i_cut_a (
-    .clk_i   (clk_i),
-    .rst_ni  (rst_ni),
-    .clr_i   (1'b0),
-    .valid_i (slv_req_i.a_valid),
-    .ready_o (a_ready),
-    .data_i  (slv_req_i.a),
-    .valid_o (a_valid),
-    .ready_i (mst_rsp_i.a_ready),
-    .data_o  (a_payload)
+    .clk_i  (clk_i),
+    .rst_ni (rst_ni),
+    .clr_i  (1'b0),
+    .valid_i(slv_req_i.a_valid),
+    .ready_o(a_ready),
+    .data_i (slv_req_i.a),
+    .valid_o(a_valid),
+    .ready_i(mst_rsp_i.a_ready),
+    .data_o (a_payload)
   );
 
   // D channel: manager port -> subordinate port.
   cc_spill_register #(
-    .data_t (chan_d_t)
+    .data_t(chan_d_t)
   ) i_cut_d (
-    .clk_i   (clk_i),
-    .rst_ni  (rst_ni),
-    .clr_i   (1'b0),
-    .valid_i (mst_rsp_i.d_valid),
-    .ready_o (d_ready),
-    .data_i  (mst_rsp_i.d),
-    .valid_o (d_valid),
-    .ready_i (slv_req_i.d_ready),
-    .data_o  (d_payload)
+    .clk_i  (clk_i),
+    .rst_ni (rst_ni),
+    .clr_i  (1'b0),
+    .valid_i(mst_rsp_i.d_valid),
+    .ready_o(d_ready),
+    .data_i (mst_rsp_i.d),
+    .valid_o(d_valid),
+    .ready_i(slv_req_i.d_ready),
+    .data_o (d_payload)
   );
 
   assign mst_req_o = '{a: a_payload, a_valid: a_valid, d_ready: d_ready};

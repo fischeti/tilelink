@@ -12,39 +12,42 @@
 `include "common_cells/registers.svh"
 
 module tl_sim_mem #(
-  parameter  tl_pkg::tl_cfg_t cfg   = tl_pkg::TlDefaultCfg,
-  localparam type             req_t = `TL_REQ_T(cfg),
-  localparam type             rsp_t = `TL_RSP_T(cfg)
+  parameter  tl_pkg::tl_cfg_t Cfg   = tl_pkg::TlDefaultCfg,
+  localparam type             req_t = `TL_REQ_T(Cfg),
+  localparam type             rsp_t = `TL_RSP_T(Cfg)
 ) (
   input  logic clk_i,
   input  logic rst_ni,
-  input  logic inject_i,  // see header
+  input  logic inject_i, // see header
   input  req_t req_i,
   output rsp_t rsp_o
 );
   import tl_pkg::*;
-  `TL_TYPEDEF_FIELDS_ANON_T(cfg)
-  localparam int unsigned ByteW = cfg.DataWidth;
+  `TL_TYPEDEF_FIELDS_ANON_T(Cfg)
+  localparam int unsigned ByteW = Cfg.DataWidth;
 
   // Memory, one entry per byte.
-  logic [7:0] mem [addr_t];
+  logic [7:0] mem[addr_t];
   function automatic logic [7:0] rd_byte(input addr_t a);
     return mem.exists(a) ? mem[a] : 8'h00;
   endfunction
 
   // S_REQ: accept all A beats. S_RESP: send all D beats.
-  typedef enum logic {S_REQ, S_RESP} st_e;
-  st_e         st_d,       st_q;
-  a_opcode_e   op_d,       op_q;
-  size_t       size_d,     size_q;
-  source_t     src_d,      src_q;
-  addr_t       base_d,     base_q;      // request address, aligned to the bus word
-  logic        denied_d,   denied_q;    // set for atomics
-  int unsigned anb_d,      anb_q;       // A beats in the request
-  int unsigned a_cnt_d,    a_cnt_q;     // A beats accepted
-  int unsigned dnb_d,      dnb_q;       // D beats in the response
-  int unsigned d_cnt_d,    d_cnt_q;     // D beats sent
-  logic        injected_d, injected_q;  // `inject_i` has been used
+  typedef enum logic {
+    S_REQ,
+    S_RESP
+  } st_e;
+  st_e         st_d, st_q;
+  a_opcode_e   op_d, op_q;
+  size_t       size_d, size_q;
+  source_t     src_d, src_q;
+  addr_t       base_d, base_q;         // request address, aligned to the bus word
+  logic        denied_d, denied_q;     // set for atomics
+  int unsigned anb_d, anb_q;           // A beats in the request
+  int unsigned a_cnt_d, a_cnt_q;       // A beats accepted
+  int unsigned dnb_d, dnb_q;           // D beats in the response
+  int unsigned d_cnt_d, d_cnt_q;       // D beats sent
+  logic        injected_d, injected_q; // `inject_i` has been used
 
   // Request fields: from the current beat if it is the first, else from the saved first beat.
   logic      a_first;
@@ -54,8 +57,8 @@ module tl_sim_mem #(
   logic      a_ack;
   assign a_first = (a_cnt_q == 0);
   assign a_op    = a_first ? req_i.a.opcode : op_q;
-  assign a_sz    = a_first ? req_i.a.size   : size_q;
-  assign a_base  = a_first ? (req_i.a.address & ~addr_t'(ByteW-1)) : base_q;
+  assign a_sz    = a_first ? req_i.a.size : size_q;
+  assign a_base  = a_first ? (req_i.a.address & ~addr_t'(ByteW - 1)) : base_q;
   assign a_ack   = req_i.a_valid && rsp_o.a_ready;
 
   // Outputs.
@@ -73,7 +76,7 @@ module tl_sim_mem #(
       if (d_opcode_has_data(dop) && !denied_q) begin
         automatic bit corrupt_beat = inject_i && !injected_q && (d_cnt_q == 0);
         for (int unsigned b = 0; b < ByteW; b++) begin
-          automatic logic [7:0] v = rd_byte(base_q + d_cnt_q*ByteW + b);
+          automatic logic [7:0] v = rd_byte(base_q + d_cnt_q * ByteW + b);
           rsp_o.d.data[8*b +: 8] = corrupt_beat ? ~v : v;
         end
       end
@@ -96,8 +99,10 @@ module tl_sim_mem #(
 
     unique case (st_q)
       S_REQ: if (a_ack) begin
-        automatic int unsigned anb = a_first ? tl_num_beats(a_opcode_has_data(a_op), int'(a_sz), ByteW)
-                                             : anb_q;
+        automatic int unsigned anb = a_first ? tl_num_beats(
+                                         a_opcode_has_data(a_op), int'(a_sz), ByteW
+                                     ) :
+                                     anb_q;
         automatic d_opcode_e   dop = a_to_d_opcode(a_op);
         if (a_first) begin
           op_d   = a_op;
@@ -117,7 +122,11 @@ module tl_sim_mem #(
         end
       end
       S_RESP: if (req_i.d_ready) begin
-        if (inject_i && !injected_q && d_opcode_has_data(a_to_d_opcode(op_q)) && !denied_q && (d_cnt_q == 0)) begin
+        if (inject_i &&
+            !injected_q &&
+            d_opcode_has_data(a_to_d_opcode(op_q)) &&
+            !denied_q &&
+            (d_cnt_q == 0)) begin
           injected_d = 1'b1;
         end
         if (d_cnt_q + 1 == dnb_q) begin
@@ -131,24 +140,24 @@ module tl_sim_mem #(
     endcase
   end
 
-  `FF(st_q,       st_d,       S_REQ)
-  `FF(op_q,       op_d,       Get)
-  `FF(size_q,     size_d,     '0)
-  `FF(src_q,      src_d,      '0)
-  `FF(base_q,     base_d,     '0)
-  `FF(denied_q,   denied_d,   1'b0)
-  `FF(anb_q,      anb_d,      '0)
-  `FF(a_cnt_q,    a_cnt_d,    '0)
-  `FF(dnb_q,      dnb_d,      '0)
-  `FF(d_cnt_q,    d_cnt_d,    '0)
+  `FF(st_q, st_d, S_REQ)
+  `FF(op_q, op_d, Get)
+  `FF(size_q, size_d, '0)
+  `FF(src_q, src_d, '0)
+  `FF(base_q, base_d, '0)
+  `FF(denied_q, denied_d, 1'b0)
+  `FF(anb_q, anb_d, '0)
+  `FF(a_cnt_q, a_cnt_d, '0)
+  `FF(dnb_q, dnb_d, '0)
+  `FF(d_cnt_q, d_cnt_d, '0)
   `FF(injected_q, injected_d, 1'b0)
 
-  // Write Put data. Blocking assignment, because IEEE 1800 §6.21 forbids non-blocking assignment to
-  // an associative array.
-  always_ff @(posedge clk_i) begin
+  // Write Put data. Plain `always` with blocking assignment: IEEE 1800 §6.21 forbids non-blocking
+  // assignment to an associative array.
+  always @(posedge clk_i) begin
     if (a_ack && ((a_op == PutFullData) || (a_op == PutPartialData))) begin
       for (int unsigned b = 0; b < ByteW; b++) begin
-        if (req_i.a.mask[b]) mem[a_base + a_cnt_q*ByteW + b] = req_i.a.data[8*b +: 8];
+        if (req_i.a.mask[b]) mem[a_base+a_cnt_q*ByteW+b] = req_i.a.data[8*b +: 8];
       end
     end
   end

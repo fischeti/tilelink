@@ -6,15 +6,15 @@
 `include "tilelink/typedef.svh"
 
 module tl_assert #(
-  parameter  tl_pkg::tl_cfg_t   cfg   = tl_pkg::TlDefaultCfg,
+  parameter  tl_pkg::tl_cfg_t   Cfg   = tl_pkg::TlDefaultCfg,
   parameter  tl_pkg::tl_level_e Level = tl_pkg::UH,
   // 1: stop on the first violation with `$error`. 0: only log it and count it in `n_violations`.
-  parameter  bit                Fatal = 1'b1,
+  parameter  bit    Fatal    = 1'b1,
   // Optional text printed before and after each non-fatal log line (e.g. ANSI color codes).
-  parameter  string             LogStyle = "",
-  parameter  string             LogReset = "",
-  localparam type               req_t = `TL_REQ_T(cfg),
-  localparam type               rsp_t = `TL_RSP_T(cfg)
+  parameter  string LogStyle = "",
+  parameter  string LogReset = "",
+  localparam type   req_t    = `TL_REQ_T(Cfg),
+  localparam type   rsp_t    = `TL_RSP_T(Cfg)
 ) (
   input logic clk_i,
   input logic rst_ni,
@@ -23,42 +23,42 @@ module tl_assert #(
 );
   import tl_pkg::*;
 
-  localparam int unsigned ByteW  = cfg.DataWidth;   // data bus width, in bytes
-  localparam int unsigned NumSrc = 2**cfg.MstWidth; // number of source IDs
+  localparam int unsigned ByteW  = Cfg.DataWidth;     // data bus width, in bytes
+  localparam int unsigned NumSrc = 2 ** Cfg.MstWidth; // number of source IDs
 
   // Handshake wires (a_ready lives in rsp, d_ready lives in req).
   wire a_valid = tl_req_i.a_valid;
   wire a_ready = tl_rsp_i.a_ready;
   wire d_valid = tl_rsp_i.d_valid;
   wire d_ready = tl_req_i.d_ready;
-  wire a_hs    = a_valid && a_ready;
-  wire d_hs    = d_valid && d_ready;
-
+  wire a_hs = a_valid && a_ready;
+  wire d_hs = d_valid && d_ready;
 
   // Byte lanes used by an aligned access (§4.5). All ones if the access is at least a bus word.
-  function automatic logic [ByteW-1:0] active_mask(input logic [cfg.SizeWidth-1:0] size,
-                                                   input logic [cfg.AddrWidth-1:0] addr);
+  function automatic logic [ByteW-1:0] active_mask(
+    input logic [Cfg.SizeWidth-1:0] size,
+    input logic [Cfg.AddrWidth-1:0] addr
+  );
     logic [ByteW-1:0] m;
     int unsigned      n, off;
     n   = 1 << size;
     off = addr % ByteW;
     m   = '0;
-    for (int unsigned b = 0; b < ByteW; b++)
-      if (b >= off && b < off + n) m[b] = 1'b1;
+    for (int unsigned b = 0; b < ByteW; b++) if (b >= off && b < off + n) m[b] = 1'b1;
     return m;
   endfunction
 
   // All failing checks report here.
-  int unsigned n_violations = 0;
+  int unsigned n_violations;
 
   function automatic void violation(input string msg);
     n_violations++;
     if (Fatal) $error("[tl_assert] %s", msg);
     // Styles go in as `%s` arguments: a concatenated format string would print as a bit vector.
-    else       $display("%s[tl_assert] %s%s", LogStyle, msg, LogReset);
+    else $display("%s[tl_assert] %s%s", LogStyle, msg, LogReset);
   endfunction
 
-  `define TLA(__lbl, __prop, __msg) \
+  `define TLA(__lbl, __prop, __msg)                                          \
     __lbl: assert property (@(posedge clk_i) disable iff (!rst_ni) (__prop)) \
       else violation(__msg);
 
@@ -69,21 +69,27 @@ module tl_assert #(
        "TL-UL access size exceeds a single bus word")
   `TLA(a_addr_aligned, a_valid |-> ((tl_req_i.a.address & ((1 << tl_req_i.a.size) - 1)) == 0),
        "A address is not aligned to a_size")
-  `TLA(a_mask_full, (a_valid && (tl_req_i.a.opcode != PutPartialData)) |->
-         (tl_req_i.a.mask == active_mask(tl_req_i.a.size, tl_req_i.a.address)),
-       "A mask is not the natural contiguous mask for size/address")
-  `TLA(a_mask_partial, (a_valid && (tl_req_i.a.opcode == PutPartialData)) |->
-         ((tl_req_i.a.mask & ~active_mask(tl_req_i.a.size, tl_req_i.a.address)) == '0),
-       "PutPartialData mask selects inactive byte lanes")
-  `TLA(a_corrupt_data_only, (a_valid && !a_opcode_has_data(tl_req_i.a.opcode)) |-> !tl_req_i.a.corrupt,
+  `TLA(
+      a_mask_full, (a_valid && (tl_req_i.a.opcode != PutPartialData)) |->
+             (tl_req_i.a.mask == active_mask(tl_req_i.a.size, tl_req_i.a.address)), "A mask is not the natural contiguous mask for size/address"
+  )
+  `TLA(
+      a_mask_partial, (a_valid && (tl_req_i.a.opcode == PutPartialData)) |->
+             ((tl_req_i.a.mask & ~active_mask(tl_req_i.a.size, tl_req_i.a.address)) == '0), "PutPartialData mask selects inactive byte lanes"
+  )
+  `TLA(a_corrupt_data_only,
+       (a_valid && !a_opcode_has_data(tl_req_i.a.opcode)) |-> !tl_req_i.a.corrupt,
        "A corrupt asserted on a non-data opcode")
 
   // D channel.
-  `TLA(d_corrupt_data_only, (d_valid && !d_opcode_has_data(tl_rsp_i.d.opcode)) |-> !tl_rsp_i.d.corrupt,
+  `TLA(d_corrupt_data_only,
+       (d_valid && !d_opcode_has_data(tl_rsp_i.d.opcode)) |-> !tl_rsp_i.d.corrupt,
        "D corrupt asserted on a non-data opcode")
-  `TLA(d_denied_implies_corrupt,
-       (d_valid && d_opcode_has_data(tl_rsp_i.d.opcode) && tl_rsp_i.d.denied) |-> tl_rsp_i.d.corrupt,
-       "a denied data response must mark its beats corrupt")
+  `TLA(
+      d_denied_implies_corrupt,
+      (d_valid && d_opcode_has_data(tl_rsp_i.d.opcode) && tl_rsp_i.d.denied) |-> tl_rsp_i.d.corrupt,
+      "a denied data response must mark its beats corrupt"
+  )
 
   `undef TLA
 
@@ -93,15 +99,15 @@ module tl_assert #(
   d_reset_valid_low: assert property (@(posedge clk_i) !rst_ni |-> !d_valid)
     else violation("d_valid high during reset");
 
-  localparam type chan_a_t = `TL_CHAN_A_T(cfg);
-  localparam type chan_d_t = `TL_CHAN_D_T(cfg);
+  localparam type chan_a_t = `TL_CHAN_A_T(Cfg);
+  localparam type chan_d_t = `TL_CHAN_D_T(Cfg);
 
   // A burst is in progress while `*_left_q != 0`.
-  int unsigned a_left_q;    // A beats left in the burst
-  chan_a_t     a_fbeat_q;   // first beat of the A burst
+  int unsigned a_left_q;  // A beats left in the burst
+  chan_a_t     a_fbeat_q; // first beat of the A burst
 
-  int unsigned d_left_q;    // D beats left in the burst
-  chan_d_t     d_fbeat_q;   // first beat of the D burst
+  int unsigned d_left_q;  // D beats left in the burst
+  chan_d_t     d_fbeat_q; // first beat of the D burst
 
   // Later burst beats must match the first beat's control fields.
   a_burst_const: assert property (@(posedge clk_i) disable iff (!rst_ni)
@@ -124,11 +130,11 @@ module tl_assert #(
   // Outstanding requests, one per source. A source is busy from request acceptance until its response
   // completes (§6.4). A response may arrive in the same cycle as its request (§4.2).
   typedef struct packed {
-    logic                     valid;
-    a_opcode_e                opcode;
-    logic [cfg.SizeWidth-1:0] size;
+    logic      valid;
+    a_opcode_e opcode;
+    logic [Cfg.SizeWidth-1:0] size;
   } track_t;
-  track_t track_q [NumSrc];
+  track_t track_q[NumSrc];
 
   // §4.2: a response may not be valid before its request. Checks `valid`, so it fires even while
   // `d_ready` is low.
@@ -144,16 +150,16 @@ module tl_assert #(
       a_left_q <= 0;
       d_left_q <= 0;
     end else begin
-      automatic logic [cfg.MstWidth-1:0] a_src = tl_req_i.a.source;
-      automatic logic [cfg.MstWidth-1:0] d_src = tl_rsp_i.d.source;
-      automatic int unsigned a_nb =
-          tl_num_beats(a_opcode_has_data(tl_req_i.a.opcode), int'(tl_req_i.a.size), ByteW);
-      automatic int unsigned d_nb =
-          tl_num_beats(d_opcode_has_data(tl_rsp_i.d.opcode), int'(tl_rsp_i.d.size), ByteW);
-      automatic bit a_new  = a_hs && (a_left_q == 0);  // first A beat
-      automatic bit d_new  = d_hs && (d_left_q == 0);  // first D beat
+      automatic logic [Cfg.MstWidth-1:0] a_src = tl_req_i.a.source;
+      automatic logic [Cfg.MstWidth-1:0] d_src = tl_rsp_i.d.source;
+      automatic int unsigned             a_nb = tl_num_beats(a_opcode_has_data(tl_req_i.a.opcode),
+                                                             int'(tl_req_i.a.size), ByteW);
+      automatic int unsigned             d_nb = tl_num_beats(d_opcode_has_data(tl_rsp_i.d.opcode),
+                                                             int'(tl_rsp_i.d.size), ByteW);
+      automatic bit a_new = a_hs && (a_left_q == 0); // first A beat
+      automatic bit d_new = d_hs && (d_left_q == 0); // first D beat
       automatic bit d_done = d_hs && ((d_new && d_nb == 1) || (d_left_q == 1));
-      automatic logic [cfg.MstWidth-1:0] d_done_src = (d_left_q != 0) ? d_fbeat_q.source : d_src;
+      automatic logic [Cfg.MstWidth-1:0] d_done_src = (d_left_q != 0) ? d_fbeat_q.source : d_src;
 
       // A channel: count burst beats; on a first beat, check the source is free.
       if (a_hs) begin
@@ -174,13 +180,16 @@ module tl_assert #(
       if (d_hs) begin
         if (d_new) begin
           // Matching request: accepted earlier (`outst`) or in this cycle (`conc`).
-          automatic bit                       outst  = track_q[d_src].valid;
-          automatic bit                       conc   = a_new && (a_src == d_src);
-          automatic a_opcode_e                exp_op = outst ? track_q[d_src].opcode : tl_req_i.a.opcode;
-          automatic logic [cfg.SizeWidth-1:0] exp_sz = outst ? track_q[d_src].size   : tl_req_i.a.size;
+          automatic bit        outst = track_q[d_src].valid;
+          automatic bit        conc = a_new && (a_src == d_src);
+          automatic a_opcode_e exp_op = outst ? track_q[d_src].opcode : tl_req_i.a.opcode;
+          automatic logic [Cfg.SizeWidth-1:0] exp_sz = outst ? track_q[d_src].size :
+                                                       tl_req_i.a.size;
           resp_has_req: assert (outst || conc)
-            else violation($sformatf("D response for source %0d with no matching (accepted) request",
-                                     d_src));
+            else violation($sformatf(
+                               "D response for source %0d with no matching (accepted) request",
+                               d_src
+                           ));
           if (outst || conc) begin
             d_opcode_corresponds: assert (tl_rsp_i.d.opcode == a_to_d_opcode(exp_op))
               else violation($sformatf("D opcode does not correspond to the request for source %0d",

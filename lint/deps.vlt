@@ -1,7 +1,0 @@
-// Hide lint warnings from dependencies under .bender/. Errors are still reported.
-// The pattern must not start with `*/`: it would not match the relative paths in the file list.
-// No comment line here may start with the tool's name; it would be read as a pragma.
-
-`verilator_config
-
-lint_off -file "*.bender*"

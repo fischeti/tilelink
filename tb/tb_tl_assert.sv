@@ -8,9 +8,9 @@
 
 // Simple slave, one request at a time. `stall_i` holds a_ready low.
 module tl_burst_slave #(
-  parameter  tl_pkg::tl_cfg_t cfg   = tl_pkg::TlDefaultCfg,
-  localparam type             req_t = `TL_REQ_T(cfg),
-  localparam type             rsp_t = `TL_RSP_T(cfg)
+  parameter  tl_pkg::tl_cfg_t Cfg   = tl_pkg::TlDefaultCfg,
+  localparam type             req_t = `TL_REQ_T(Cfg),
+  localparam type             rsp_t = `TL_RSP_T(Cfg)
 ) (
   input  logic clk_i,
   input  logic rst_ni,
@@ -19,17 +19,20 @@ module tl_burst_slave #(
   output rsp_t rsp_o
 );
   import tl_pkg::*;
-  localparam int unsigned ByteW = cfg.DataWidth;
+  localparam int unsigned ByteW = Cfg.DataWidth;
 
-  typedef enum logic {S_REQ, S_RESP} st_e;
-  st_e                      st_q;
-  a_opcode_e                op_q;
-  logic [cfg.SizeWidth-1:0] size_q;
-  logic [cfg.MstWidth-1:0]  src_q;
-  int unsigned              a_pending_q;  // A beats left to accept
-  int unsigned              d_left_q;     // D beats left after the current one
+  typedef enum logic {
+    S_REQ,
+    S_RESP
+  } st_e;
+  st_e       st_q;
+  a_opcode_e op_q;
+  logic [Cfg.SizeWidth-1:0] size_q;
+  logic [Cfg.MstWidth-1:0]  src_q;
+  int unsigned a_pending_q; // A beats left to accept
+  int unsigned d_left_q;    // D beats left after the current one
 
-  function automatic int unsigned resp_beats(a_opcode_e op, logic [cfg.SizeWidth-1:0] sz);
+  function automatic int unsigned resp_beats(a_opcode_e op, logic [Cfg.SizeWidth-1:0] sz);
     return tl_num_beats(d_opcode_has_data(a_to_d_opcode(op)), int'(sz), ByteW);
   endfunction
 
@@ -47,15 +50,20 @@ module tl_burst_slave #(
 
   always_ff @(posedge clk_i or negedge rst_ni) begin
     if (!rst_ni) begin
-      st_q <= S_REQ; a_pending_q <= 0; d_left_q <= 0;
-      op_q <= PutFullData; size_q <= '0; src_q <= '0;
+      st_q        <= S_REQ;
+      a_pending_q <= 0;
+      d_left_q    <= 0;
+      op_q        <= PutFullData;
+      size_q      <= '0;
+      src_q       <= '0;
     end else begin
       case (st_q)
         S_REQ: if (req_i.a_valid && rsp_o.a_ready) begin
           if (a_pending_q == 0) begin
             // first beat of a message
-            automatic int unsigned a_nb =
-                tl_num_beats(a_opcode_has_data(req_i.a.opcode), int'(req_i.a.size), ByteW);
+            automatic int unsigned a_nb = tl_num_beats(
+                a_opcode_has_data(req_i.a.opcode), int'(req_i.a.size), ByteW
+            );
             op_q   <= req_i.a.opcode;
             size_q <= req_i.a.size;
             src_q  <= req_i.a.source;
@@ -77,6 +85,7 @@ module tl_burst_slave #(
           if (d_left_q == 0) st_q <= S_REQ;
           else d_left_q <= d_left_q - 1;
         end
+        default: ;
       endcase
     end
   end
@@ -85,18 +94,17 @@ endmodule
 // Simple master. Always ready for responses. Each field of `req_o` has its own variable, so tasks
 // never overwrite each other's fields.
 module tl_bfm #(
-  parameter  tl_pkg::tl_cfg_t cfg      = tl_pkg::TlDefaultCfg,
-  localparam type             req_t    = `TL_REQ_T(cfg),
-  localparam type             rsp_t    = `TL_RSP_T(cfg),
-  localparam type             chan_a_t = `TL_CHAN_A_T(cfg)
+  parameter  tl_pkg::tl_cfg_t Cfg      = tl_pkg::TlDefaultCfg,
+  localparam type             req_t    = `TL_REQ_T(Cfg),
+  localparam type             rsp_t    = `TL_RSP_T(Cfg),
+  localparam type             chan_a_t = `TL_CHAN_A_T(Cfg)
 ) (
   input  logic clk_i,
-  input  logic rst_ni,
   output req_t req_o,
   input  rsp_t rsp_i
 );
   import tl_pkg::*;
-  localparam int unsigned ByteW = cfg.DataWidth;
+  localparam int unsigned ByteW = Cfg.DataWidth;
 
   chan_a_t drv_a;
   logic    drv_avalid;
@@ -113,9 +121,9 @@ module tl_bfm #(
   // Send all beats of a request. Data changes per beat.
   task automatic send_msg(input chan_a_t a0);
     automatic int unsigned nb = tl_num_beats(a_opcode_has_data(a0.opcode), int'(a0.size), ByteW);
-    automatic chan_a_t a = a0;
+    automatic chan_a_t     a = a0;
     for (int unsigned i = 0; i < nb; i++) begin
-      a.data     = a0.data + i;
+      a.data = a0.data + i;
       drv_a      <= a;
       drv_avalid <= 1'b1;
       @(posedge clk_i);
@@ -128,10 +136,10 @@ module tl_bfm #(
   // Like send_msg, but illegally changes the address after the first beat.
   task automatic send_msg_bad_const(input chan_a_t a0);
     automatic int unsigned nb = tl_num_beats(a_opcode_has_data(a0.opcode), int'(a0.size), ByteW);
-    automatic chan_a_t a;
+    automatic chan_a_t     a;
     for (int unsigned i = 0; i < nb; i++) begin
-      a         = a0;
-      a.data    = a0.data + i;
+      a      = a0;
+      a.data = a0.data + i;
       if (i >= 1) a.address = a0.address ^ 32'h100;
       drv_a      <= a;
       drv_avalid <= 1'b1;
@@ -156,7 +164,7 @@ module tl_bfm #(
     drv_a      <= a1;
     drv_avalid <= 1'b1;
     @(posedge clk_i);
-    drv_a      <= a2;
+    drv_a <= a2;
     @(posedge clk_i);
     drv_avalid <= 1'b0;
     drv_a      <= '0;
@@ -165,39 +173,62 @@ endmodule
 
 module tb_tl_assert;
   import tl_pkg::*;
-  import tl_tb::tl_testcase;
+  import tl_tb_pkg::tl_testcase;
   localparam tl_cfg_t Cfg = '{DataWidth: 4, AddrWidth: 32, SizeWidth: 3, MstWidth: 2, SlvWidth: 1};
   `TL_TYPEDEF_ALL(tl, Cfg)
 
-  logic clk = 0, rst_n = 0, force_stall = 0;
-  always #5 clk = ~clk;
+  logic clk, rst_n, force_stall;
+  initial begin
+    clk = 1'b0;
+    forever #(5) clk = ~clk;
+  end
 
-  logic    use_direct = 0;
+  logic    use_direct;
   tl_req_t req, req_bfm, req_direct;
   tl_rsp_t rsp, rsp_slave, rsp_direct;
   assign req = use_direct ? req_direct : req_bfm;
   assign rsp = use_direct ? rsp_direct : rsp_slave;
 
-  tl_burst_slave #(.cfg(Cfg)) i_dut (
-    .clk_i(clk), .rst_ni(rst_n), .stall_i(force_stall), .req_i(req_bfm), .rsp_o(rsp_slave));
+  tl_burst_slave #(
+    .Cfg(Cfg)
+  ) i_dut (
+    .clk_i  (clk),
+    .rst_ni (rst_n),
+    .stall_i(force_stall),
+    .req_i  (req_bfm),
+    .rsp_o  (rsp_slave)
+  );
 
-  tl_bfm #(.cfg(Cfg)) i_bfm (
-    .clk_i(clk), .rst_ni(rst_n), .req_o(req_bfm), .rsp_i(rsp_slave));
+  tl_bfm #(
+    .Cfg(Cfg)
+  ) i_bfm (
+    .clk_i(clk),
+    .req_o(req_bfm),
+    .rsp_i(rsp_slave)
+  );
 
   // Instantiated directly: Verilator resolves `bind` parameters in the wrong scope.
   // Fatal(0) so the test can count violations.
-  tl_assert #(.cfg(Cfg), .Level(UH), .Fatal(1'b0), .LogStyle(`TL_DIM), .LogReset(`TL_RST))
-      i_tl_assert (
-    .clk_i(clk), .rst_ni(rst_n), .tl_req_i(req), .tl_rsp_i(rsp));
+  tl_assert #(
+    .Cfg     (Cfg),
+    .Level   (UH),
+    .Fatal   (1'b0),
+    .LogStyle(`TL_DIM),
+    .LogReset(`TL_RST)
+  ) i_tl_assert (
+    .clk_i   (clk),
+    .rst_ni  (rst_n),
+    .tl_req_i(req),
+    .tl_rsp_i(rsp)
+  );
 
   function automatic logic [Cfg.DataWidth-1:0] mk_mask(logic [2:0] size, logic [31:0] addr);
     logic [Cfg.DataWidth-1:0] m;
-    int unsigned              n, off;
+    int unsigned n, off;
     n   = 1 << size;
     off = addr % Cfg.DataWidth;
     m   = '0;
-    for (int unsigned b = 0; b < Cfg.DataWidth; b++)
-      if (b >= off && b < off + n) m[b] = 1'b1;
+    for (int unsigned b = 0; b < Cfg.DataWidth; b++) if (b >= off && b < off + n) m[b] = 1'b1;
     return m;
   endfunction
 
@@ -234,7 +265,7 @@ module tb_tl_assert;
   tl_testcase tc;
 
   // Violations seen up to the last `fired()` call.
-  int unsigned n_seen = 0;
+  int unsigned n_seen;
 
   // Did the checker fire since the last call?
   function automatic bit fired();
@@ -254,7 +285,7 @@ module tb_tl_assert;
     repeat (3) @(posedge clk);
     rst_n = 1'b1;
     @(posedge clk);
-    void'(fired());  // ignore anything from the reset itself
+    void'(fired()); // ignore anything from the reset itself
   endtask
 
   initial begin
@@ -270,15 +301,15 @@ module tb_tl_assert;
     force_stall = 1'b0;
     @(posedge clk);
 
-    do_get(32'h0000_0040, 3'd2, 2'd1);  // aligned word Get
-    do_put(32'h0000_0044, 3'd2, 2'd2);  // aligned word PutFullData
-    do_get(32'h0000_0011, 3'd0, 2'd3);  // single-byte Get, lane 1
+    do_get(32'h0000_0040, 3'd2, 2'd1); // aligned word Get
+    do_put(32'h0000_0044, 3'd2, 2'd2); // aligned word PutFullData
+    do_get(32'h0000_0011, 3'd0, 2'd3); // single-byte Get, lane 1
 
-    do_put(32'h0000_0080, 3'd3, 2'd1);  // 8-byte Put   -> 2-beat A burst -> AccessAck
-    do_get(32'h0000_0080, 3'd3, 2'd2);  // 8-byte Get   -> 2-beat AccessAckData burst
-    do_put(32'h0000_0100, 3'd4, 2'd1);  // 16-byte Put  -> 4-beat A burst
-    do_get(32'h0000_0100, 3'd4, 2'd3);  // 16-byte Get  -> 4-beat AccessAckData burst
-    repeat (8) @(posedge clk);          // wait for the last response
+    do_put(32'h0000_0080, 3'd3, 2'd1); // 8-byte Put   -> 2-beat A burst -> AccessAck
+    do_get(32'h0000_0080, 3'd3, 2'd2); // 8-byte Get   -> 2-beat AccessAckData burst
+    do_put(32'h0000_0100, 3'd4, 2'd1); // 16-byte Put  -> 4-beat A burst
+    do_get(32'h0000_0100, 3'd4, 2'd3); // 16-byte Get  -> 4-beat AccessAckData burst
+    repeat (8) @(posedge clk); // wait for the last response
     tc.check(!fired(), "legal traffic: single beats, bursts, stalled valid-drop -> silent");
 
     // ---- misaligned Get ----
