@@ -1,13 +1,15 @@
-// TileLink register slice. Cuts all combinational paths between the two ports, adding one cycle of
-// latency per channel at full throughput. Beats pass through unchanged and in order.
+// TileLink register slice. Each of the `NumCuts` stages cuts all combinational paths between its
+// ports and adds one cycle of latency per channel, at full throughput. `NumCuts = 0` is plain wires.
+// Beats pass through unchanged and in order.
 //
-// A and D are independent, so this is one spill register per channel. The `slv_` port faces the
+// A and D are independent, so a stage is one spill register per channel. The `slv_` port faces the
 // master, the `mst_` port faces the slave.
 
 `include "tilelink/typedef.svh"
 
 module tl_cut #(
   parameter  tl_pkg::tl_cfg_t Cfg      = tl_pkg::TlDefaultCfg,
+  parameter  int unsigned     NumCuts  = 1,
   localparam type             req_t    = `TL_REQ_T(Cfg),
   localparam type             rsp_t    = `TL_RSP_T(Cfg),
   localparam type             chan_a_t = `TL_CHAN_A_T(Cfg),
@@ -23,42 +25,54 @@ module tl_cut #(
   input  rsp_t mst_rsp_i
 );
 
-  chan_a_t a_payload;
-  logic    a_valid, a_ready;
-  chan_d_t d_payload;
-  logic    d_valid, d_ready;
+  // Signals between stages. Index 0 is the subordinate port, index `NumCuts` the manager port.
+  chan_a_t a[NumCuts+1];
+  logic    a_valid[NumCuts+1];
+  logic    a_ready[NumCuts+1];
+  chan_d_t d[NumCuts+1];
+  logic    d_valid[NumCuts+1];
+  logic    d_ready[NumCuts+1];
 
-  // A channel: subordinate port -> manager port.
-  cc_spill_register #(
-    .data_t(chan_a_t)
-  ) i_cut_a (
-    .clk_i  (clk_i),
-    .rst_ni (rst_ni),
-    .clr_i  (1'b0),
-    .valid_i(slv_req_i.a_valid),
-    .ready_o(a_ready),
-    .data_i (slv_req_i.a),
-    .valid_o(a_valid),
-    .ready_i(mst_rsp_i.a_ready),
-    .data_o (a_payload)
-  );
+  assign a[0]       = slv_req_i.a;
+  assign a_valid[0] = slv_req_i.a_valid;
+  assign d_ready[0] = slv_req_i.d_ready;
+  assign slv_rsp_o  = '{d: d[0], d_valid: d_valid[0], a_ready: a_ready[0]};
 
-  // D channel: manager port -> subordinate port.
-  cc_spill_register #(
-    .data_t(chan_d_t)
-  ) i_cut_d (
-    .clk_i  (clk_i),
-    .rst_ni (rst_ni),
-    .clr_i  (1'b0),
-    .valid_i(mst_rsp_i.d_valid),
-    .ready_o(d_ready),
-    .data_i (mst_rsp_i.d),
-    .valid_o(d_valid),
-    .ready_i(slv_req_i.d_ready),
-    .data_o (d_payload)
-  );
+  assign d[NumCuts]       = mst_rsp_i.d;
+  assign d_valid[NumCuts] = mst_rsp_i.d_valid;
+  assign a_ready[NumCuts] = mst_rsp_i.a_ready;
+  assign mst_req_o        = '{a: a[NumCuts], a_valid: a_valid[NumCuts], d_ready: d_ready[NumCuts]};
 
-  assign mst_req_o = '{a: a_payload, a_valid: a_valid, d_ready: d_ready};
-  assign slv_rsp_o = '{d: d_payload, d_valid: d_valid, a_ready: a_ready};
+  for (genvar i = 0; i < NumCuts; i++) begin : gen_cut
+    // A channel: towards the manager port.
+    cc_spill_register #(
+      .data_t(chan_a_t)
+    ) i_cut_a (
+      .clk_i  (clk_i),
+      .rst_ni (rst_ni),
+      .clr_i  (1'b0),
+      .valid_i(a_valid[i]),
+      .ready_o(a_ready[i]),
+      .data_i (a[i]),
+      .valid_o(a_valid[i+1]),
+      .ready_i(a_ready[i+1]),
+      .data_o (a[i+1])
+    );
+
+    // D channel: towards the subordinate port.
+    cc_spill_register #(
+      .data_t(chan_d_t)
+    ) i_cut_d (
+      .clk_i  (clk_i),
+      .rst_ni (rst_ni),
+      .clr_i  (1'b0),
+      .valid_i(d_valid[i+1]),
+      .ready_o(d_ready[i+1]),
+      .data_i (d[i+1]),
+      .valid_o(d_valid[i]),
+      .ready_i(d_ready[i]),
+      .data_o (d[i])
+    );
+  end
 
 endmodule
