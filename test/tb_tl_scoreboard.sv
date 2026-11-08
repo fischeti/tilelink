@@ -1,5 +1,6 @@
 // Test for the monitor, scoreboard and `tl_sim_mem`.
-//   * Random Get/Put traffic to `tl_sim_mem`, once per seed: no scoreboard errors, no violations.
+//   * Random Get/Put traffic, 4 in flight, answered out of order by `tl_sim_mem`, once per seed: no
+//     scoreboard errors, no violations, and some responses overtake older requests.
 //   * One corrupted read response: the scoreboard reports it, `tl_assert` does not.
 `include "tilelink/typedef.svh"
 `include "tilelink/assign.svh"
@@ -41,7 +42,10 @@ module tb_tl_scoreboard;
   `TL_ASSIGN_TO_REQ(mem_req, bus)
   `TL_ASSIGN_FROM_RESP(bus, mem_rsp)
   tl_sim_mem #(
-    .Cfg(Cfg)
+    .Cfg           (Cfg),
+    .MaxOutstanding(4),
+    .OutOfOrder    (1'b1),
+    .MaxStall      (4)
   ) i_mem (
     .clk_i   (clk),
     .rst_ni  (rst_n),
@@ -73,9 +77,9 @@ module tb_tl_scoreboard;
   mailbox #(a_beat_t) a_mbx;
   mailbox #(d_beat_t) d_mbx;
 
-  // A 256-byte range makes reads hit earlier writes. The scoreboard needs one request in flight.
-  typedef tl_rand_master #(.Cfg(Cfg), .Level(UH), .TA(TA), .TT(TT),
-                           .MemOpsOnly(1'b1), .AddrSpaceBytes(256), .MaxOutstanding(1)) master_t;
+  // A 256-byte range makes reads hit earlier writes. No two requests in flight overlap.
+  typedef tl_rand_master #(.Cfg(Cfg), .Level(UH), .TA(TA), .TT(TT), .MemOpsOnly(1'b1),
+                           .AddrSpaceBytes(256), .MaxOutstanding(4), .NoAddrOverlap(1'b1)) master_t;
   typedef tl_monitor #(.Cfg(Cfg), .TA(TA), .TT(TT)) monitor_t;
   typedef tl_scoreboard #(.Cfg(Cfg)) scoreboard_t;
 
@@ -85,7 +89,7 @@ module tb_tl_scoreboard;
   tl_testcase  tc;
 
   initial begin
-    automatic int unsigned n_msgs0, n_beats0, n_errors0, n_viol0;
+    automatic int unsigned n_msgs0, n_beats0, n_errors0, n_viol0, n_reord0;
     automatic a_beat_t     rd;
 
     inject       = 1'b0;
@@ -115,6 +119,7 @@ module tb_tl_scoreboard;
       n_beats0  = sb.n_beats;
       n_errors0 = sb.n_errors;
       n_viol0   = i_chk.n_violations;
+      n_reord0  = sb.n_reordered;
 
       void'($urandom(Seeds[i]));
       mst.run(NTxn);
@@ -122,11 +127,13 @@ module tb_tl_scoreboard;
 
       tc.check((sb.n_errors == n_errors0) &&
                (sb.n_msgs == n_msgs0 + NTxn) &&
-               (i_chk.n_violations == n_viol0),
-               $sformatf("seed %0d: %0d random memory ops -> scoreboard + checker clean", Seeds[i],
+               (sb.n_pending() == 0) &&
+               (i_chk.n_violations == n_viol0) &&
+               (sb.n_reordered > n_reord0),
+               $sformatf("seed %0d: %0d random memory ops, out of order -> all clean", Seeds[i],
                          NTxn),
-               $sformatf("checked %0d messages (%0d D beats)", sb.n_msgs - n_msgs0,
-                         sb.n_beats - n_beats0));
+               $sformatf("checked %0d messages (%0d D beats), %0d reordered", sb.n_msgs - n_msgs0,
+                         sb.n_beats - n_beats0, sb.n_reordered - n_reord0));
     end
 
     // ---- corrupted read response ----
@@ -137,7 +144,7 @@ module tb_tl_scoreboard;
     rd         = new;
     rd.opcode  = Get;
     rd.size    = 3'd2; // one 4-byte beat
-    rd.source  = '0;   // the only source ID in use
+    rd.source  = '0;   // nothing else in flight
     rd.address = 32'h0000_0020;
     rd.mask    = '1;
     mst.send_directed(rd);

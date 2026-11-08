@@ -25,7 +25,7 @@ scope. The checker and the random master take the conformance level as a paramet
 |---|---|---|
 | Checker | `dv/tl_assert.sv` | Protocol checker with struct ports, for binding onto a DUT |
 | DV package | `dv/tl_test_pkg.sv` | Beat classes, driver, random master and slave, monitor, scoreboard |
-| Memory model | `dv/tl_sim_mem.sv` | Memory slave for end-to-end data checks |
+| Memory model | `dv/tl_sim_mem.sv` | Memory slave for end-to-end data checks; several requests, optionally out of order |
 | TB interface | `dv/tl_if.sv` | `tl_if` interface for the class-based driver |
 
 The files in `dv/` belong to the `vip` feature. A downstream package gets them with
@@ -60,11 +60,18 @@ Not checked yet: `param` values.
 - `tl_driver` drives one side of a `virtual tl_if`, or watches it. Outputs change `TA` after the
   clock edge, inputs are sampled at `TT`.
 - `tl_rand_master` sends legal random requests. Each takes a free source ID, so `MaxOutstanding`
-  requests can be in flight. Responses may come in any order.
+  requests can be in flight. Responses may come in any order. With `NoAddrOverlap`, no two
+  requests in flight touch the same bytes.
 - `tl_rand_slave` answers in order or, with `OutOfOrder`, in random order, with random stalls and
   `denied` responses.
 - `tl_monitor` sends accepted beats to mailboxes. `tl_scoreboard` keeps its own copy of memory and
-  checks every response. It only supports Get/Put with one request in flight.
+  checks every response, matched to its request by source. It supports Get/Put only.
+- `tl_sim_mem` holds up to `MaxOutstanding` requests and, with `OutOfOrder`, answers them in random
+  order after up to `MaxStall` cycles.
+
+Requests from different sources are not ordered, so a read that overlaps a write in flight may
+return either value. The scoreboard applies writes when the request is accepted, so memory tests
+use `NoAddrOverlap`. Without it, the scoreboard fails as soon as a cut sits in front of the memory.
 
 ## Verilator notes
 
@@ -116,22 +123,23 @@ reports them through `tl_tb_pkg::tl_testcase`. A timeout is a failure. To let er
 |---|---|
 | `tb_tl_assert` | The checker accepts legal traffic and flags each kind of violation |
 | `tb_tl_driver` | Random master and slave produce legal traffic with 4 in flight, out of order |
-| `tb_tl_scoreboard` | Scoreboard and `tl_sim_mem` agree over 8 seeds and catch a corrupted read |
+| `tb_tl_scoreboard` | Scoreboard and `tl_sim_mem` agree over 8 seeds with 4 requests in flight, answered out of order, and catch a corrupted read |
 | `tb_tl_cut` | `tl_cut` with 0, 1 and 3 cuts loses no beats, keeps data intact, and adds exactly `NumCuts` cycles per channel |
 | `tb_tl_err_slv` | `tl_err_slv` denies every request, marks data beats corrupt, and sends the right number of beats per burst |
 
-Both were checked by breaking the DUT. `tb_tl_cut`: bypassing the spill registers fails the latency
+These were checked by breaking the DUT or the VIP. `tb_tl_cut`: bypassing the spill registers fails the latency
 check, and flipping a data bit fails the scoreboard. `tb_tl_err_slv`: clearing `denied` or `corrupt`,
-or sending the wrong number of A or D beats, fails a check or times out.
+or sending the wrong number of A or D beats, fails a check or times out. `tb_tl_scoreboard`: matching
+responses to the oldest request instead of by source fails every seed.
 
 ## Open items
 
 - Check `param` values in `tl_assert`.
 - Functional coverage, e.g. counters in the monitor.
-- Scoreboard for several requests in flight, matched by source.
+- Scoreboard support for atomics and `Intent`.
 - X checks: run with `--x-assign unique --x-initial unique`.
 - Formal checks of the pure SVA rules.
-- Next RTL: `tl_demux`, `tl_mux`, after the scoreboard handles several requests in flight.
+- Next RTL: `tl_demux`, `tl_mux`.
 
 ## References
 

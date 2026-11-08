@@ -5,7 +5,7 @@
 //   `tl_rand_master`         : sends legal random requests, up to `MaxOutstanding` in flight
 //   `tl_rand_slave`          : answers requests, optionally out of order, with random stalls
 //   `tl_monitor`             : sends every accepted A/D beat to two mailboxes
-//   `tl_scoreboard`          : checks responses against its own copy of memory
+//   `tl_scoreboard`          : checks responses, matched by source, against its own memory
 
 `include "tilelink/typedef.svh"
 
@@ -251,7 +251,10 @@ package tl_test_pkg;
     parameter bit MemOpsOnly = 0, // only Get / PutFullData / PutPartialData
     parameter int unsigned AddrSpaceBytes = 0, // keep addresses below N (power of two); 0 = no limit.
                                                // A small range makes reads hit earlier writes.
-    parameter int unsigned MaxOutstanding = 1 // max requests in flight, at most 2**MstWidth
+    parameter int unsigned MaxOutstanding = 1, // max requests in flight, at most 2**MstWidth
+    // No two requests in flight touch the same bytes. Responses from different sources are not
+    // ordered, so a scoreboard can only predict reads that no in-flight write overlaps.
+    parameter bit NoAddrOverlap = 0
   );
     `TL_TYPEDEF_FIELDS_ANON_T(Cfg)
 
@@ -266,6 +269,10 @@ package tl_test_pkg;
     drv_t drv;
     // Free source IDs. `get()` blocks when none is free.
     mailbox #(int unsigned) free_src;
+    // Byte range of the request in flight on each source, for `NoAddrOverlap`.
+    bit    busy[NumSrc];
+    addr_t busy_lo[NumSrc];
+    addr_t busy_hi[NumSrc];
 
     function new(virtual tl_if #(.Cfg(Cfg)) tl);
       drv      = new(tl);
@@ -284,6 +291,14 @@ package tl_test_pkg;
     function void reset();
       drv.reset_master();
       init_src_pool();
+      foreach (busy[i]) busy[i] = 1'b0;
+    endfunction
+
+    /// True if `b` touches a byte of a request in flight.
+    function automatic bit overlaps(input a_beat_t b);
+      addr_t hi = b.address + addr_t'((1 << b.size) - 1); // aligned, so this does not wrap
+      foreach (busy[i]) if (busy[i] && (b.address <= busy_hi[i]) && (busy_lo[i] <= hi)) return 1;
+      return 0;
     endfunction
 
     /// Byte lanes used by an aligned access (§4.5).
@@ -379,10 +394,15 @@ package tl_test_pkg;
         begin : requester
           for (int unsigned i = 0; i < n_txn; i++) begin
             int unsigned src;
-            a_beat_t     b = rand_a_beat();
+            a_beat_t     b;
             repeat ($urandom_range(0, 2)) drv.cycle_end(); // random idle cycles
             free_src.get(src); // waits for a free source
-            b.source = source_t'(src);
+            do b = rand_a_beat();
+            while (NoAddrOverlap && overlaps(b));
+            b.source     = source_t'(src);
+            busy[src]    = NoAddrOverlap;
+            busy_lo[src] = b.address;
+            busy_hi[src] = b.address + addr_t'((1 << b.size) - 1);
             send_a_msg(b);
           end
         end
@@ -390,6 +410,7 @@ package tl_test_pkg;
           for (int unsigned i = 0; i < n_txn; i++) begin
             int unsigned src;
             recv_d_msg(src);
+            busy[src] = 1'b0;
             free_src.put(src);
           end
         end
@@ -541,23 +562,31 @@ package tl_test_pkg;
   // ------------------------------------------------------------------------------------------------
 
   /// Reads the monitor's beats, keeps its own copy of memory, and checks each response: opcode,
-  /// size, source, not denied, and read data.
+  /// size, not denied, and read data. Responses are matched to requests by source, so they may come
+  /// in any order.
   ///
-  /// Supports Get, PutFullData and PutPartialData only. Expects responses in request order, so use it
-  /// with one request in flight.
+  /// Supports Get, PutFullData and PutPartialData only. Writes take effect when the request is
+  /// accepted, so no read may overlap a write in flight: use `tl_rand_master` with `NoAddrOverlap`.
   class tl_scoreboard #(parameter tl_cfg_t Cfg = TlDefaultCfg);
     `TL_TYPEDEF_FIELDS_ANON_T(Cfg)
     typedef tl_a_beat #(.Cfg(Cfg)) a_beat_t;
     typedef tl_d_beat #(.Cfg(Cfg)) d_beat_t;
-    localparam int unsigned ByteW = Cfg.DataWidth;
+    localparam int unsigned ByteW  = Cfg.DataWidth;
+    localparam int unsigned NumSrc = 2 ** Cfg.MstWidth;
 
     logic [7:0]         gmem[addr_t];
     mailbox #(a_beat_t) a_mbx;
     mailbox #(d_beat_t) d_mbx;
 
+    // Requests waiting for their response, by source, and their sources in request order.
+    bit          pend[NumSrc];
+    a_beat_t     pend_a[NumSrc]; // first A beat
+    int unsigned order_q[$];
+
     // The testbench turns these counts into pass/fail.
-    int unsigned n_msgs = 0;  // responses checked
-    int unsigned n_beats = 0; // D beats checked
+    int unsigned n_msgs = 0;      // responses checked
+    int unsigned n_beats = 0;     // D beats checked
+    int unsigned n_reordered = 0; // responses that overtook an older request
     int unsigned n_errors = 0;
 
     // Optional text printed before and after each error line (e.g. ANSI color codes).
@@ -567,6 +596,16 @@ package tl_test_pkg;
     function new(mailbox #(a_beat_t) a_mbx, mailbox #(d_beat_t) d_mbx);
       this.a_mbx = a_mbx;
       this.d_mbx = d_mbx;
+    endfunction
+
+    function automatic void error(input string msg);
+      n_errors++;
+      $display("%s[tl_scoreboard] ERROR: %s%s", log_style, msg, log_reset);
+    endfunction
+
+    /// Number of requests still waiting for a response.
+    function automatic int unsigned n_pending();
+      return order_q.size();
     endfunction
 
     function automatic logic [7:0] rd(input addr_t a);
@@ -605,71 +644,92 @@ package tl_test_pkg;
       input d_opcode_e dop
     );
       n_beats++;
-      if (d.opcode !== dop) begin
-        n_errors++;
-        $display("%s[tl_scoreboard] ERROR: src %0d: D opcode %0d != expected %0d%s", log_style,
-                 a0.source, d.opcode, dop, log_reset);
-      end
-      if (d.size !== a0.size) begin
-        n_errors++;
-        $display("%s[tl_scoreboard] ERROR: src %0d: D size %0d != request size %0d%s", log_style,
-                 a0.source, d.size, a0.size, log_reset);
-      end
-      if (d.source !== a0.source) begin
-        n_errors++;
-        $display("%s[tl_scoreboard] ERROR: D source %0d != request source %0d%s", log_style,
-                 d.source, a0.source, log_reset);
-      end
-      if (d.denied !== 1'b0) begin
-        n_errors++;
-        $display("%s[tl_scoreboard] ERROR: src %0d: unexpected denied response%s", log_style,
-                 a0.source, log_reset);
-      end
+      if (d.opcode !== dop) error($sformatf("src %0d: D opcode %0d != expected %0d", a0.source,
+                                            d.opcode, dop));
+      if (d.size !== a0.size) error($sformatf("src %0d: D size %0d != request size %0d", a0.source,
+                                              d.size, a0.size));
+      if (d.denied !== 1'b0) error($sformatf("src %0d: unexpected denied response", a0.source));
       // Reads: compare only the requested byte lanes.
       if (d_opcode_has_data(dop)) begin
         mask_t am = nat_mask(a0.size, a0.address);
         for (int unsigned l = 0; l < ByteW; l++) if (am[l]) begin
           logic [7:0] exp = rd(base + idx * ByteW + l);
           if (d.data[8*l +: 8] !== exp) begin
-            n_errors++;
-            $display(
-                "%s[tl_scoreboard] ERROR: src %0d beat %0d lane %0d: read 0x%02x != expected 0x%02x%s",
-                log_style, a0.source, idx, l, d.data[8*l +: 8], exp, log_reset
-            );
+            error($sformatf("src %0d beat %0d lane %0d: read 0x%02x != expected 0x%02x", a0.source,
+                            idx, l, d.data[8*l +: 8], exp));
           end
         end
       end
     endfunction
 
-    /// For each request: update memory, then check the response.
-    task automatic run();
-      a_beat_t a0;
+    /// Requests: update memory and record the request under its source.
+    task automatic run_a();
       forever begin
-        a_opcode_e   op;
-        d_opcode_e   dop;
-        int unsigned a_nb, d_nb;
+        a_beat_t     a0;
+        int unsigned src, a_nb;
         addr_t       base;
-
         a_mbx.get(a0);
-        op   = a0.opcode;
+        src  = int'(a0.source);
         base = a0.address & ~addr_t'(ByteW - 1);
-        a_nb = tl_num_beats(a_opcode_has_data(op), int'(a0.size), ByteW);
-        apply_write_beat(op, base, 0, a0);
+        a_nb = tl_num_beats(a_opcode_has_data(a0.opcode), int'(a0.size), ByteW);
+        if (pend[src]) error($sformatf("src %0d: new request while one is pending", src));
+        pend[src]   = 1'b1;
+        pend_a[src] = a0;
+        order_q.push_back(src);
+        apply_write_beat(a0.opcode, base, 0, a0);
+        // Beats of different messages do not interleave, so the next beats belong to this one.
         for (int unsigned i = 1; i < a_nb; i++) begin
           a_beat_t ai;
           a_mbx.get(ai);
-          apply_write_beat(op, base, i, ai);
+          apply_write_beat(a0.opcode, base, i, ai);
         end
+      end
+    endtask
 
-        dop  = a_to_d_opcode(op);
+    /// Responses: find the request by source, then check every beat.
+    task automatic run_d();
+      forever begin
+        d_beat_t     d0;
+        a_beat_t     a0;
+        d_opcode_e   dop;
+        int unsigned src, d_nb;
+        addr_t       base;
+        d_mbx.get(d0);
+        src = int'(d0.source);
+        // A response may be accepted in the same cycle as its request (§4.2), so the request can
+        // still be on its way through `run_a()`.
+        wait (pend[src]);
+        a0   = pend_a[src];
+        base = a0.address & ~addr_t'(ByteW - 1);
+        dop  = a_to_d_opcode(a0.opcode);
         d_nb = tl_num_beats(d_opcode_has_data(dop), int'(a0.size), ByteW);
-        for (int unsigned i = 0; i < d_nb; i++) begin
-          d_beat_t db;
-          d_mbx.get(db);
-          check_d_beat(a0, base, i, db, dop);
+        check_d_beat(a0, base, 0, d0, dop);
+        for (int unsigned i = 1; i < d_nb; i++) begin
+          d_beat_t di;
+          d_mbx.get(di);
+          if (di.source !==
+              d0.source) error($sformatf("D beat %0d has source %0d, first beat had %0d", i,
+                                         di.source, d0.source));
+          check_d_beat(a0, base, i, di, dop);
         end
+        if (order_q[0] != src) n_reordered++;
+        foreach (order_q[i]) begin
+          if (order_q[i] == src) begin
+            order_q.delete(i);
+            break;
+          end
+        end
+        pend[src] = 1'b0;
         n_msgs++;
       end
+    endtask
+
+    /// Check requests and responses forever.
+    task automatic run();
+      fork
+        run_a();
+        run_d();
+      join
     endtask
   endclass
 

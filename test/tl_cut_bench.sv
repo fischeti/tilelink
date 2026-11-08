@@ -1,7 +1,8 @@
 // Checks for one `tl_cut` depth. `tb_tl_cut` calls `run()` once per instance.
 //   * Random master (4 in flight) -> cut -> out-of-order random slave: no violations on either side,
 //     and the same number of beats on both sides.
-//   * Random master -> cut -> `tl_sim_mem`, with a scoreboard: read data is correct.
+//   * Random master (4 in flight) -> cut -> out-of-order `tl_sim_mem`, with a scoreboard: read data
+//     is correct.
 //   * One Get on a quiet bus: each channel takes exactly `NumCuts` cycles through the cut. Without
 //     this check, plain wires would pass the test.
 `include "tilelink/typedef.svh"
@@ -130,7 +131,10 @@ module tl_cut_bench #(
   );
 
   tl_sim_mem #(
-    .Cfg(Cfg)
+    .Cfg           (Cfg),
+    .MaxOutstanding(4),
+    .OutOfOrder    (1'b1),
+    .MaxStall      (4)
   ) i_mem (
     .clk_i   (clk_i),
     .rst_ni  (rst_ni),
@@ -187,9 +191,9 @@ module tl_cut_bench #(
   // Random test: 4 in flight, out-of-order slave.
   typedef tl_rand_master #(.Cfg(Cfg), .Level(UH), .TA(TA), .TT(TT), .MaxOutstanding(4)) stress_mst_t;
   typedef tl_rand_slave #(.Cfg(Cfg), .TA(TA), .TT(TT), .MaxOutstanding(4), .OutOfOrder(1)) slave_t;
-  // Memory test: one in flight for the scoreboard; a 256-byte range makes reads hit earlier writes.
+  // Memory test: 4 in flight with no overlap; a 256-byte range makes reads hit earlier writes.
   typedef tl_rand_master #(.Cfg(Cfg), .Level(UH), .TA(TA), .TT(TT), .MemOpsOnly(1'b1),
-                           .AddrSpaceBytes(256), .MaxOutstanding(1)) mem_mst_t;
+                           .AddrSpaceBytes(256), .MaxOutstanding(4), .NoAddrOverlap(1'b1)) mem_mst_t;
   typedef tl_monitor #(.Cfg(Cfg), .TA(TA), .TT(TT)) monitor_t;
   typedef tl_scoreboard #(.Cfg(Cfg)) scoreboard_t;
 
@@ -246,17 +250,20 @@ module tl_cut_bench #(
     repeat (20) @(posedge clk_i);
     tc.check((sb.n_errors == 0) &&
              (sb.n_msgs == NMem) &&
+             (sb.n_pending() == 0) &&
+             (sb.n_reordered > 0) &&
              (i_chk_mup.n_violations == 0) &&
              (i_chk_mem.n_violations == 0),
              $sformatf("%s%0d memory ops through the cut -> scoreboard + checkers clean", tag,
                        NMem),
-             $sformatf("checked %0d messages, %0d scoreboard errors", sb.n_msgs, sb.n_errors));
+             $sformatf("checked %0d messages, %0d reordered, %0d scoreboard errors", sb.n_msgs,
+                       sb.n_reordered, sb.n_errors));
 
     // ---- latency: each channel takes exactly NumCuts cycles ----
     rd         = new;
     rd.opcode  = Get;
     rd.size    = 3'd2; // one 4-byte beat
-    rd.source  = '0;   // the only source ID in use
+    rd.source  = '0;   // nothing else in flight
     rd.address = 32'h0000_0040;
     rd.mask    = '1;
     mem_mst.send_directed(rd); // returns after the response

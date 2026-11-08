@@ -1,20 +1,27 @@
-// Simulation memory slave (struct-ported). Handles one request at a time.
+// Simulation memory slave (struct-ported). Holds up to `MaxOutstanding` requests and answers them in
+// order or, with `OutOfOrder`, in random order. `MaxStall` adds a random delay before each response,
+// so that requests pile up.
 //
 //   Get                         -> AccessAckData with the stored bytes (unwritten bytes read 0)
 //   PutFullData, PutPartialData -> writes the masked bytes, AccessAck
 //   Intent                      -> HintAck
 //   ArithmeticData, LogicalData -> denied (not supported)
 //
+// Writes take effect as their beats are accepted. Reads take the data when their beat is first
+// presented.
+//
 // `inject_i`: while high, inverts the data of the next read beat once, to test that a scoreboard
 // catches it. Tie low in normal use.
 
 `include "tilelink/typedef.svh"
-`include "common_cells/registers.svh"
 
 module tl_sim_mem #(
-  parameter  tl_pkg::tl_cfg_t Cfg   = tl_pkg::TlDefaultCfg,
-  localparam type             req_t = `TL_REQ_T(Cfg),
-  localparam type             rsp_t = `TL_RSP_T(Cfg)
+  parameter  tl_pkg::tl_cfg_t Cfg            = tl_pkg::TlDefaultCfg,
+  parameter  int unsigned     MaxOutstanding = 1, // requests held at once
+  parameter  bit          OutOfOrder = 0,         // answer held requests in random order
+  parameter  int unsigned MaxStall   = 0,         // max random cycles before each response
+  localparam type         req_t      = `TL_REQ_T(Cfg),
+  localparam type         rsp_t      = `TL_RSP_T(Cfg)
 ) (
   input  logic clk_i,
   input  logic rst_ni,
@@ -24,7 +31,8 @@ module tl_sim_mem #(
 );
   import tl_pkg::*;
   `TL_TYPEDEF_FIELDS_ANON_T(Cfg)
-  localparam int unsigned ByteW = Cfg.DataWidth;
+  localparam int unsigned ByteW    = Cfg.DataWidth;
+  localparam type         chan_d_t = `TL_CHAN_D_T(Cfg);
 
   // Memory, one entry per byte.
   logic [7:0] mem[addr_t];
@@ -32,133 +40,135 @@ module tl_sim_mem #(
     return mem.exists(a) ? mem[a] : 8'h00;
   endfunction
 
-  // S_REQ: accept all A beats. S_RESP: send all D beats.
-  typedef enum logic {
-    S_REQ,
-    S_RESP
-  } st_e;
-  st_e         st_d, st_q;
-  a_opcode_e   op_d, op_q;
-  size_t       size_d, size_q;
-  source_t     src_d, src_q;
-  addr_t       base_d, base_q;         // request address, aligned to the bus word
-  logic        denied_d, denied_q;     // set for atomics
-  int unsigned anb_d, anb_q;           // A beats in the request
-  int unsigned a_cnt_d, a_cnt_q;       // A beats accepted
-  int unsigned dnb_d, dnb_q;           // D beats in the response
-  int unsigned d_cnt_d, d_cnt_q;       // D beats sent
-  logic        injected_d, injected_q; // `inject_i` has been used
+  typedef struct {
+    a_opcode_e op;
+    size_t     size;
+    source_t   src;
+    addr_t     base; // request address, aligned to the bus word
+  } held_t;
 
-  // Request fields: from the current beat if it is the first, else from the saved first beat.
-  logic      a_first;
-  a_opcode_e a_op;
-  size_t     a_sz;
-  addr_t     a_base;
-  logic      a_ack;
-  assign a_first = (a_cnt_q == 0);
-  assign a_op    = a_first ? req_i.a.opcode : op_q;
-  assign a_sz    = a_first ? req_i.a.size : size_q;
-  assign a_base  = a_first ? (req_i.a.address & ~addr_t'(ByteW - 1)) : base_q;
-  assign a_ack   = req_i.a_valid && rsp_o.a_ready;
+  // State. Only the process below writes it, with blocking assignments.
+  held_t       a_cur;     // request whose A beats are being accepted
+  int unsigned a_cnt;     // A beats of `a_cur` accepted so far
+  held_t       held_q[$]; // fully accepted, not yet answered
+  held_t       d_cur;     // request being answered
+  bit          d_busy;    // `d_cur` is valid
+  int unsigned d_cnt;     // D beats of `d_cur` accepted so far
+  bit          d_inj;     // the presented beat has inverted data
+  bit          injected;  // `inject_i` has been used
+  int unsigned stall;     // cycles left before the next response may start
 
-  // Outputs.
+  // Outputs, registered. Written with non-blocking assignments: other processes sample them at the
+  // same clock edge.
+  logic    a_ready_q, d_valid_q;
+  chan_d_t d_q;
   always_comb begin
-    automatic d_opcode_e dop = a_to_d_opcode(op_q);
     rsp_o         = '0;
-    rsp_o.a_ready = rst_ni && (st_q == S_REQ);
-    if (rst_ni && (st_q == S_RESP)) begin
-      rsp_o.d_valid   = 1'b1;
-      rsp_o.d.opcode  = dop;
-      rsp_o.d.size    = size_q;
-      rsp_o.d.source  = src_q;
-      rsp_o.d.denied  = denied_q;
-      rsp_o.d.corrupt = denied_q && d_opcode_has_data(dop);
-      if (d_opcode_has_data(dop) && !denied_q) begin
-        automatic bit corrupt_beat = inject_i && !injected_q && (d_cnt_q == 0);
-        for (int unsigned b = 0; b < ByteW; b++) begin
-          automatic logic [7:0] v = rd_byte(base_q + d_cnt_q * ByteW + b);
-          rsp_o.d.data[8*b +: 8] = corrupt_beat ? ~v : v;
-        end
+    rsp_o.a_ready = a_ready_q;
+    rsp_o.d_valid = d_valid_q;
+    rsp_o.d       = d_q;
+  end
+
+  /// Beat `idx` of the response to `r`.
+  function automatic chan_d_t d_beat(input held_t r, input int unsigned idx, input bit inject);
+    chan_d_t   d = '0;
+    d_opcode_e dop = a_to_d_opcode(r.op);
+    logic      deny = (r.op == ArithmeticData) || (r.op == LogicalData);
+    d.opcode  = dop;
+    d.size    = r.size;
+    d.source  = r.src;
+    d.denied  = deny;
+    d.corrupt = deny && d_opcode_has_data(dop);
+    if (d_opcode_has_data(dop) && !deny) begin
+      for (int unsigned b = 0; b < ByteW; b++) begin
+        logic [7:0] v = rd_byte(r.base + idx * ByteW + b);
+        d.data[8*b +: 8] = inject ? ~v : v;
       end
     end
-  end
+    return d;
+  endfunction
 
-  // Next state.
-  always_comb begin
-    st_d       = st_q;
-    op_d       = op_q;
-    size_d     = size_q;
-    src_d      = src_q;
-    base_d     = base_q;
-    denied_d   = denied_q;
-    anb_d      = anb_q;
-    a_cnt_d    = a_cnt_q;
-    dnb_d      = dnb_q;
-    d_cnt_d    = d_cnt_q;
-    injected_d = injected_q;
+  // Plain `always` with blocking assignments for the state: IEEE 1800 §6.21 forbids non-blocking
+  // assignment to an associative array, and the queue is easier to update in place.
+  always @(posedge clk_i or negedge rst_ni) begin
+    if (!rst_ni) begin
+      held_q.delete();
+      a_cnt    = 0;
+      d_busy   = 1'b0;
+      d_cnt    = 0;
+      d_inj    = 1'b0;
+      injected = 1'b0;
+      stall    = 0;
+      a_ready_q <= 1'b0;
+      d_valid_q <= 1'b0;
+      d_q       <= '0;
+    end else begin
+      automatic bit new_beat = 1'b0; // present a new D beat in the next cycle
 
-    unique case (st_q)
-      S_REQ: if (a_ack) begin
-        automatic int unsigned anb = a_first ? tl_num_beats(
-                                         a_opcode_has_data(a_op), int'(a_sz), ByteW
-                                     ) :
-                                     anb_q;
-        automatic d_opcode_e   dop = a_to_d_opcode(a_op);
-        if (a_first) begin
-          op_d   = a_op;
-          size_d = a_sz;
-          src_d  = req_i.a.source;
-          base_d = a_base;
-          anb_d  = anb;
+      // A: accept a beat. The first beat of a message holds a place for it.
+      if (req_i.a_valid && a_ready_q) begin
+        automatic int unsigned a_nb;
+        if (a_cnt == 0) begin
+          a_cur.op   = req_i.a.opcode;
+          a_cur.size = req_i.a.size;
+          a_cur.src  = req_i.a.source;
+          a_cur.base = req_i.a.address & ~addr_t'(ByteW - 1);
         end
-        if (a_cnt_q + 1 == anb) begin
-          st_d     = S_RESP;
-          a_cnt_d  = '0;
-          d_cnt_d  = '0;
-          denied_d = (a_op == ArithmeticData) || (a_op == LogicalData);
-          dnb_d    = tl_num_beats(d_opcode_has_data(dop), int'(a_sz), ByteW);
+        if ((a_cur.op == PutFullData) || (a_cur.op == PutPartialData)) begin
+          for (int unsigned b = 0; b < ByteW; b++) begin
+            if (req_i.a.mask[b]) mem[a_cur.base+a_cnt*ByteW+b] = req_i.a.data[8*b +: 8];
+          end
+        end
+        a_nb = tl_num_beats(a_opcode_has_data(a_cur.op), int'(a_cur.size), ByteW);
+        if (a_cnt + 1 == a_nb) begin
+          held_q.push_back(a_cur);
+          a_cnt = 0;
         end else begin
-          a_cnt_d = a_cnt_q + 1;
+          a_cnt++;
         end
       end
-      S_RESP: if (req_i.d_ready) begin
-        if (inject_i &&
-            !injected_q &&
-            d_opcode_has_data(a_to_d_opcode(op_q)) &&
-            !denied_q &&
-            (d_cnt_q == 0)) begin
-          injected_d = 1'b1;
-        end
-        if (d_cnt_q + 1 == dnb_q) begin
-          st_d    = S_REQ;
-          d_cnt_d = '0;
+
+      // D: a beat was accepted.
+      if (d_valid_q && req_i.d_ready) begin
+        automatic int unsigned d_nb = tl_num_beats(
+            d_opcode_has_data(a_to_d_opcode(d_cur.op)), int'(d_cur.size), ByteW
+        );
+        if (d_inj) injected = 1'b1;
+        if (d_cnt + 1 == d_nb) begin
+          d_busy = 1'b0;
+          d_cnt  = 0;
+          stall  = $urandom_range(0, MaxStall);
         end else begin
-          d_cnt_d = d_cnt_q + 1;
+          d_cnt++;
+          new_beat = 1'b1;
         end
       end
-      default: ;
-    endcase
-  end
 
-  `FF(st_q, st_d, S_REQ)
-  `FF(op_q, op_d, Get)
-  `FF(size_q, size_d, '0)
-  `FF(src_q, src_d, '0)
-  `FF(base_q, base_d, '0)
-  `FF(denied_q, denied_d, 1'b0)
-  `FF(anb_q, anb_d, '0)
-  `FF(a_cnt_q, a_cnt_d, '0)
-  `FF(dnb_q, dnb_d, '0)
-  `FF(d_cnt_q, d_cnt_d, '0)
-  `FF(injected_q, injected_d, 1'b0)
-
-  // Write Put data. Plain `always` with blocking assignment: IEEE 1800 §6.21 forbids non-blocking
-  // assignment to an associative array.
-  always @(posedge clk_i) begin
-    if (a_ack && ((a_op == PutFullData) || (a_op == PutPartialData))) begin
-      for (int unsigned b = 0; b < ByteW; b++) begin
-        if (req_i.a.mask[b]) mem[a_base+a_cnt_q*ByteW+b] = req_i.a.data[8*b +: 8];
+      // D: start the next response.
+      if (!d_busy && (stall > 0)) begin
+        stall--;
+      end else if (!d_busy && (held_q.size() > 0)) begin
+        automatic int unsigned idx = OutOfOrder ? $urandom_range(0, held_q.size() - 1) : 0;
+        d_cur = held_q[idx];
+        held_q.delete(idx);
+        d_busy   = 1'b1;
+        d_cnt    = 0;
+        new_beat = 1'b1;
       end
+
+      // Outputs for the next cycle. A rejected D beat stays as it is.
+      if (new_beat) begin
+        d_inj = inject_i &&
+                !injected &&
+                (d_cnt == 0) &&
+                (d_cur.op != ArithmeticData) &&
+                (d_cur.op != LogicalData) &&
+                d_opcode_has_data(a_to_d_opcode(d_cur.op));
+        d_q <= d_beat(d_cur, d_cnt, d_inj);
+      end
+      d_valid_q <= d_busy;
+      // Take a new message only if there is room for it; finish a burst once started.
+      a_ready_q <= (a_cnt != 0) || (held_q.size() + int'(d_busy) < MaxOutstanding);
     end
   end
 endmodule
