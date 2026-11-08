@@ -83,11 +83,12 @@ Not checked yet: `param` values.
 ```
 astli.toml         package, `vip` feature, build profiles
 include/tilelink/  typedef.svh, assign.svh
-rtl/               tl_pkg.sv, tl_cut.sv
+rtl/               tl_pkg.sv, tl_cut.sv, tl_err_slv.sv
 dv/                reusable VIP (feature `vip`)
 test/              this repo's testbenches (`dev`, not exported)
   log.svh          ANSI colors; the VIP must not include it
   tl_tb_pkg.sv     tl_testcase: records checks, sets the exit code
+  tl_cut_bench.sv  tb_tl_cut's checks for one cut depth
 ```
 
 ## Running
@@ -116,10 +117,12 @@ reports them through `tl_tb_pkg::tl_testcase`. A timeout is a failure. To let er
 | `tb_tl_assert` | The checker accepts legal traffic and flags each kind of violation |
 | `tb_tl_driver` | Random master and slave produce legal traffic with 4 in flight, out of order |
 | `tb_tl_scoreboard` | Scoreboard and `tl_sim_mem` agree over 8 seeds and catch a corrupted read |
-| `tb_tl_cut` | `tl_cut` loses no beats, keeps data intact, and registers both channels |
+| `tb_tl_cut` | `tl_cut` with 0, 1 and 3 cuts loses no beats, keeps data intact, and adds exactly `NumCuts` cycles per channel |
+| `tb_tl_err_slv` | `tl_err_slv` denies every request, marks data beats corrupt, and sends the right number of beats per burst |
 
-`tb_tl_cut` was checked by breaking the DUT: bypassing the spill registers fails the latency check,
-and flipping a data bit fails the scoreboard.
+Both were checked by breaking the DUT. `tb_tl_cut`: bypassing the spill registers fails the latency
+check, and flipping a data bit fails the scoreboard. `tb_tl_err_slv`: clearing `denied` or `corrupt`,
+or sending the wrong number of A or D beats, fails a check or times out.
 
 ## Open items
 
@@ -128,7 +131,7 @@ and flipping a data bit fails the scoreboard.
 - Scoreboard for several requests in flight, matched by source.
 - X checks: run with `--x-assign unique --x-initial unique`.
 - Formal checks of the pure SVA rules.
-- Next RTL: `tl_multicut`, `tl_err_slv`.
+- Next RTL: `tl_demux`, `tl_mux`, after the scoreboard handles several requests in flight.
 
 ## References
 
