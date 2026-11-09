@@ -272,6 +272,8 @@ package tl_test_pkg;
     drv_t drv;
     // Free source IDs. `get()` blocks when none is free.
     mailbox #(int unsigned) free_src;
+    // Max random cycles with `d_ready` low; a test may change it between phases.
+    int unsigned            max_d_stall = MaxDStall;
     // Byte range of the request in flight on each source, for `NoAddrOverlap`.
     bit    busy[NumSrc];
     addr_t busy_lo[NumSrc];
@@ -379,12 +381,12 @@ package tl_test_pkg;
     task automatic recv_d_msg(output int unsigned src);
       d_beat_t     db;
       int unsigned d_nb;
-      repeat ($urandom_range(0, MaxDStall)) drv.cycle_end(); // random backpressure
+      repeat ($urandom_range(0, max_d_stall)) drv.cycle_end(); // random backpressure
       drv.recv_d(db);
       src  = int'(db.source);
       d_nb = tl_num_beats(d_opcode_has_data(db.opcode), int'(db.size), Cfg.DataWidth);
       for (int unsigned i = 1; i < d_nb; i++) begin
-        repeat ($urandom_range(0, MaxDStall)) drv.cycle_end();
+        repeat ($urandom_range(0, max_d_stall)) drv.cycle_end();
         drv.recv_d(db);
       end
     endtask
