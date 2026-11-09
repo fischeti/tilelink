@@ -21,11 +21,8 @@ module tl_err_slv #(
   import tl_pkg::*;
   `TL_TYPEDEF_FIELDS_ANON_T(Cfg)
 
-  // Beat counter: wide enough for the largest burst, `2**MaxSize` bytes.
-  localparam int unsigned MaxSize = 2 ** Cfg.SizeWidth - 1;
-  localparam int unsigned LgBytes = $clog2(Cfg.DataWidth);
-  localparam int unsigned CntW    = (MaxSize > LgBytes) ? (MaxSize - LgBytes) : 1;
-  typedef logic [CntW-1:0] cnt_t;
+  // Beat counter: wide enough for the largest burst.
+  typedef logic [tl_beat_cnt_width(Cfg)-1:0] cnt_t;
 
   /// Number of beats minus one.
   function automatic cnt_t beats_m1(input logic has_data, input size_t size);

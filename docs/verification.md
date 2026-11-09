@@ -92,7 +92,8 @@ use `NoAddrOverlap`. Without it, the scoreboard fails as soon as a cut sits in f
 ```
 astli.toml         package, `vip` feature, build profiles
 include/tilelink/  typedef.svh, assign.svh
-rtl/               tl_pkg.sv, tl_cut.sv, tl_err_slv.sv, tl_demux.sv, tl_mux.sv
+rtl/               tl_pkg.sv, tl_cut.sv, tl_err_slv.sv, tl_demux.sv, tl_mux.sv,
+                   tl_burst_lock.sv (burst tracking for the demux and mux)
 dv/                reusable VIP (feature `vip`)
 test/              this repo's testbenches (`dev`, not exported)
   log.svh          ANSI colors; the VIP must not include it

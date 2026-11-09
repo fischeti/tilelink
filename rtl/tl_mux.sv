@@ -9,7 +9,6 @@
 // A and D are independent; the mux adds no latency. Add `tl_cut` to cut paths.
 
 `include "tilelink/typedef.svh"
-`include "common_cells/registers.svh"
 
 module tl_mux #(
   parameter  tl_pkg::tl_cfg_t Cfg       = tl_pkg::TlDefaultCfg,
@@ -40,18 +39,12 @@ module tl_mux #(
     localparam type         port_t   = logic [PortW-1:0];
     localparam type         chan_a_t = `TL_CHAN_A_T(Cfg);
 
-    // Beat counter: wide enough for the largest burst, `2**MaxSize` bytes.
-    localparam int unsigned MaxSize = 2 ** Cfg.SizeWidth - 1;
-    localparam int unsigned LgBytes = $clog2(Cfg.DataWidth);
-    localparam int unsigned CntW    = (MaxSize > LgBytes) ? (MaxSize - LgBytes) : 1;
-    typedef logic [CntW-1:0] cnt_t;
-
     // ----------------------------------------------------------------------------------------------
     // A: round-robin arbitration, locked during a burst
     // ----------------------------------------------------------------------------------------------
 
-    cnt_t  a_left_d, a_left_q; // beats left in the burst
-    port_t a_sel_d, a_sel_q;   // port of the burst in progress
+    port_t a_held; // port of the burst in progress
+    logic  a_busy;
     logic [NumPorts-1:0]    a_valid, a_req, a_gnt;
     chan_a_t [NumPorts-1:0] a_in;
     chan_a_t a_out;
@@ -66,7 +59,7 @@ module tl_mux #(
 
     // During a burst only its port may win. The arbiter grants only ports that request, so a
     // masked port never sees `a_ready`.
-    assign a_req = (a_left_q != '0) ? (a_valid & (NumPorts'(1) << a_sel_q)) : a_valid;
+    assign a_req = a_busy ? (a_valid & (NumPorts'(1) << a_held)) : a_valid;
 
     cc_rr_arb_tree #(
       .NumIn    (NumPorts),
@@ -89,23 +82,19 @@ module tl_mux #(
 
     assign a_hs = a_out_valid && mst_rsp_i.a_ready;
 
-    always_comb begin
-      a_left_d = a_left_q;
-      a_sel_d  = a_sel_q;
-      if (a_hs) begin
-        if (a_left_q == '0) begin
-          a_left_d = cnt_t'(tl_num_beats(a_opcode_has_data(a_out.opcode), int'(a_out.size),
-                                         Cfg.DataWidth) -
-                            1);
-          a_sel_d  = a_idx;
-        end else begin
-          a_left_d = a_left_q - 1;
-        end
-      end
-    end
-
-    `FF(a_left_q, a_left_d, '0)
-    `FF(a_sel_q, a_sel_d, '0)
+    tl_burst_lock #(
+      .Cfg  (Cfg),
+      .sel_t(port_t)
+    ) i_a_lock (
+      .clk_i     (clk_i),
+      .rst_ni    (rst_ni),
+      .hs_i      (a_hs),
+      .has_data_i(a_opcode_has_data(a_out.opcode)),
+      .size_i    (a_out.size),
+      .sel_i     (a_idx),
+      .busy_o    (a_busy),
+      .sel_o     (a_held)
+    );
 
     // ----------------------------------------------------------------------------------------------
     // D: route by the upper source bits

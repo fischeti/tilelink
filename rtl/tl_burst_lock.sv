@@ -1,0 +1,52 @@
+// Tracks the burst on one TileLink channel and holds a select for it.
+//
+// A burst is in progress from its first accepted beat until its last. The first beat's select is
+// held in `sel_o` for the rest of it, so arbiters and routers can keep the burst on one port.
+// Single-beat messages never set `busy_o`.
+
+`include "common_cells/registers.svh"
+
+module tl_burst_lock #(
+  parameter tl_pkg::tl_cfg_t Cfg   = tl_pkg::TlDefaultCfg,
+  parameter type             sel_t = logic
+) (
+  input  logic clk_i,
+  input  logic rst_ni,
+  /// A beat is accepted on the channel.
+  input  logic hs_i,
+  /// The message on the channel carries data, e.g. `a_opcode_has_data(opcode)`.
+  input  logic has_data_i,
+  /// Size of the message on the channel.
+  input  logic [Cfg.SizeWidth-1:0] size_i,
+  /// Select of the beat on the channel; taken on the first beat.
+  input  sel_t sel_i,
+  /// A burst is in progress: its first beat was accepted, its last was not.
+  output logic busy_o,
+  /// Select of the burst in progress. Valid while `busy_o` is high.
+  output sel_t sel_o
+);
+  typedef logic [tl_pkg::tl_beat_cnt_width(Cfg)-1:0] cnt_t;
+
+  cnt_t left_d, left_q; // beats left in the burst
+  sel_t sel_d, sel_q;
+
+  assign busy_o = (left_q != '0);
+  assign sel_o  = sel_q;
+
+  always_comb begin
+    left_d = left_q;
+    sel_d  = sel_q;
+    if (hs_i) begin
+      if (left_q == '0) begin
+        left_d = cnt_t'(tl_pkg::tl_num_beats(has_data_i, int'(size_i), Cfg.DataWidth) - 1);
+        sel_d  = sel_i;
+      end else begin
+        left_d = left_q - 1;
+      end
+    end
+  end
+
+  `FF(left_q, left_d, '0)
+  `FF(sel_q, sel_d, '0)
+
+endmodule

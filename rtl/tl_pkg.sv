@@ -86,6 +86,14 @@ package tl_pkg;
     return c;
   endfunction
 
+  /// Width of a counter that holds the beats of the largest burst (`2**(2**SizeWidth - 1)` bytes)
+  /// minus one.
+  function automatic int unsigned tl_beat_cnt_width(input tl_cfg_t cfg);
+    int unsigned max_size = 2 ** cfg.SizeWidth - 1;
+    int unsigned lg_bytes = $clog2(cfg.DataWidth);
+    return (max_size > lg_bytes) ? (max_size - lg_bytes) : 1;
+  endfunction
+
   /// Number of beats of a message on a `bus_bytes`-wide bus. Messages without data are one beat.
   /// Synthesizable when `bus_bytes` is a constant power of two.
   function automatic int unsigned tl_num_beats(
