@@ -65,7 +65,8 @@ Not checked yet: `param` values.
 - `tl_rand_slave` answers in order or, with `OutOfOrder`, in random order, with random stalls and
   `denied` responses.
 - `tl_monitor` sends accepted beats to mailboxes. `tl_scoreboard` keeps its own copy of memory and
-  checks every response, matched to its request by source. It supports Get/Put only.
+  checks every response, matched to its request by source. It supports Get/Put only. A subclass
+  can override `expect_denied()`, e.g. to expect denied responses for unmapped addresses.
 - `tl_sim_mem` holds up to `MaxOutstanding` requests and, with `OutOfOrder`, answers them in random
   order after up to `MaxStall` cycles.
 
@@ -90,7 +91,7 @@ use `NoAddrOverlap`. Without it, the scoreboard fails as soon as a cut sits in f
 ```
 astli.toml         package, `vip` feature, build profiles
 include/tilelink/  typedef.svh, assign.svh
-rtl/               tl_pkg.sv, tl_cut.sv, tl_err_slv.sv
+rtl/               tl_pkg.sv, tl_cut.sv, tl_err_slv.sv, tl_demux.sv
 dv/                reusable VIP (feature `vip`)
 test/              this repo's testbenches (`dev`, not exported)
   log.svh          ANSI colors; the VIP must not include it
@@ -126,11 +127,14 @@ reports them through `tl_tb_pkg::tl_testcase`. A timeout is a failure. To let er
 | `tb_tl_scoreboard` | Scoreboard and `tl_sim_mem` agree over 8 seeds with 4 requests in flight, answered out of order, and catch a corrupted read |
 | `tb_tl_cut` | `tl_cut` with 0, 1 and 3 cuts loses no beats, keeps data intact, and adds exactly `NumCuts` cycles per channel |
 | `tb_tl_err_slv` | `tl_err_slv` denies every request, marks data beats corrupt, and sends the right number of beats per burst |
+| `tb_tl_demux` | `tl_demux` with three memories and an error slave: data correct, every port used, select held during A bursts, D bursts not interleaved |
 
 These were checked by breaking the DUT or the VIP. `tb_tl_cut`: bypassing the spill registers fails the latency
 check, and flipping a data bit fails the scoreboard. `tb_tl_err_slv`: clearing `denied` or `corrupt`,
 or sending the wrong number of A or D beats, fails a check or times out. `tb_tl_scoreboard`: matching
-responses to the oldest request instead of by source fails every seed.
+responses to the oldest request instead of by source fails every seed. `tb_tl_demux`: dropping the A
+or D burst lock fails the checkers and the scoreboard, and taking `a_ready` from the wrong port
+deadlocks into the timeout.
 
 ## Open items
 
@@ -139,7 +143,8 @@ responses to the oldest request instead of by source fails every seed.
 - Scoreboard support for atomics and `Intent`.
 - X checks: run with `--x-assign unique --x-initial unique`.
 - Formal checks of the pure SVA rules.
-- Next RTL: `tl_demux`, `tl_mux`.
+- Next RTL: `tl_mux`, then `tl_xbar`.
+- Bind file for `tl_assert` onto the RTL ports, for internal links (`tl_xbar`).
 
 ## References
 

@@ -562,8 +562,9 @@ package tl_test_pkg;
   // ------------------------------------------------------------------------------------------------
 
   /// Reads the monitor's beats, keeps its own copy of memory, and checks each response: opcode,
-  /// size, not denied, and read data. Responses are matched to requests by source, so they may come
-  /// in any order.
+  /// size, `denied`, and read data. Responses are matched to requests by source, so they may come
+  /// in any order. A request for which `expect_denied()` is true must be denied and has no effect;
+  /// override it in a subclass, e.g. for unmapped addresses.
   ///
   /// Supports Get, PutFullData and PutPartialData only. Writes take effect when the request is
   /// accepted, so no read may overlap a write in flight: use `tl_rand_master` with `NoAddrOverlap`.
@@ -580,7 +581,8 @@ package tl_test_pkg;
 
     // Requests waiting for their response, by source, and their sources in request order.
     bit          pend[NumSrc];
-    a_beat_t     pend_a[NumSrc]; // first A beat
+    a_beat_t     pend_a[NumSrc];    // first A beat
+    bit          pend_deny[NumSrc]; // the response must be denied
     int unsigned order_q[$];
 
     // The testbench turns these counts into pass/fail.
@@ -606,6 +608,11 @@ package tl_test_pkg;
     /// Number of requests still waiting for a response.
     function automatic int unsigned n_pending();
       return order_q.size();
+    endfunction
+
+    /// True if the slave must deny this request. Default: never.
+    virtual function bit expect_denied(input a_beat_t a0);
+      return 1'b0;
     endfunction
 
     function automatic logic [7:0] rd(input addr_t a);
@@ -641,16 +648,21 @@ package tl_test_pkg;
       input addr_t base,
       input int unsigned idx,
       input d_beat_t d,
-      input d_opcode_e dop
+      input d_opcode_e dop,
+      input bit deny
     );
       n_beats++;
       if (d.opcode !== dop) error($sformatf("src %0d: D opcode %0d != expected %0d", a0.source,
                                             d.opcode, dop));
       if (d.size !== a0.size) error($sformatf("src %0d: D size %0d != request size %0d", a0.source,
                                               d.size, a0.size));
-      if (d.denied !== 1'b0) error($sformatf("src %0d: unexpected denied response", a0.source));
+      if (d.denied !== deny) error($sformatf("src %0d: denied %0b, expected %0b", a0.source,
+                                             d.denied, deny));
+      if (deny && d_opcode_has_data(dop) && (d.corrupt !== 1'b1)) begin
+        error($sformatf("src %0d beat %0d: denied data beat is not corrupt", a0.source, idx));
+      end
       // Reads: compare only the requested byte lanes.
-      if (d_opcode_has_data(dop)) begin
+      if (d_opcode_has_data(dop) && !deny) begin
         mask_t am = nat_mask(a0.size, a0.address);
         for (int unsigned l = 0; l < ByteW; l++) if (am[l]) begin
           logic [7:0] exp = rd(base + idx * ByteW + l);
@@ -673,15 +685,17 @@ package tl_test_pkg;
         base = a0.address & ~addr_t'(ByteW - 1);
         a_nb = tl_num_beats(a_opcode_has_data(a0.opcode), int'(a0.size), ByteW);
         if (pend[src]) error($sformatf("src %0d: new request while one is pending", src));
-        pend[src]   = 1'b1;
-        pend_a[src] = a0;
+        pend[src]      = 1'b1;
+        pend_a[src]    = a0;
+        pend_deny[src] = expect_denied(a0);
         order_q.push_back(src);
-        apply_write_beat(a0.opcode, base, 0, a0);
+        // A denied request has no effect (§4.4).
+        if (!pend_deny[src]) apply_write_beat(a0.opcode, base, 0, a0);
         // Beats of different messages do not interleave, so the next beats belong to this one.
         for (int unsigned i = 1; i < a_nb; i++) begin
           a_beat_t ai;
           a_mbx.get(ai);
-          apply_write_beat(a0.opcode, base, i, ai);
+          if (!pend_deny[src]) apply_write_beat(a0.opcode, base, i, ai);
         end
       end
     endtask
@@ -703,14 +717,14 @@ package tl_test_pkg;
         base = a0.address & ~addr_t'(ByteW - 1);
         dop  = a_to_d_opcode(a0.opcode);
         d_nb = tl_num_beats(d_opcode_has_data(dop), int'(a0.size), ByteW);
-        check_d_beat(a0, base, 0, d0, dop);
+        check_d_beat(a0, base, 0, d0, dop, pend_deny[src]);
         for (int unsigned i = 1; i < d_nb; i++) begin
           d_beat_t di;
           d_mbx.get(di);
           if (di.source !==
               d0.source) error($sformatf("D beat %0d has source %0d, first beat had %0d", i,
                                          di.source, d0.source));
-          check_d_beat(a0, base, i, di, dop);
+          check_d_beat(a0, base, i, di, dop, pend_deny[src]);
         end
         if (order_q[0] != src) n_reordered++;
         foreach (order_q[i]) begin
