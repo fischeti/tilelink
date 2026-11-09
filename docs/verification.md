@@ -24,12 +24,19 @@ scope. The checker and the random master take the conformance level as a paramet
 | Layer | File | What it does |
 |---|---|---|
 | Checker | `dv/tl_assert.sv` | Protocol checker with struct ports, for binding onto a DUT |
+| Bound checkers | `dv/tl_assert_bind.sv` | Binds `tl_assert` onto every port of `tl_cut`, `tl_err_slv`, `tl_demux` and `tl_mux` (array ports through `dv/tl_assert_ports.sv`) |
 | DV package | `dv/tl_test_pkg.sv` | Beat classes, driver, random master and slave, monitor, scoreboard |
 | Memory model | `dv/tl_sim_mem.sv` | Memory slave for end-to-end data checks; several requests, optionally out of order |
 | TB interface | `dv/tl_if.sv` | `tl_if` interface for the class-based driver |
 
 The files in `dv/` belong to the `vip` feature. A downstream package gets them with
 `astli add <url> --features vip`.
+
+The bind file checks every link inside the RTL, e.g. the 18 links between demuxes, cuts and muxes
+in a 3x3 `tl_xbar`. astli includes it whenever a bound module is in the design. Bound checkers keep
+`Fatal = 1`: a violation stops the simulation with the instance path and exit code 1. Define
+`TL_ASSERT_NO_BIND` to leave them out. The testbenches still instantiate their own checkers at the
+DUT ports, with `Fatal = 0`, to count violations and run negative phases.
 
 ### Checker rules
 
@@ -81,8 +88,8 @@ use `NoAddrOverlap`. Without it, the scoreboard fails as soon as a cut sits in f
 - Works in 5.050: classes with virtual interfaces, struct-typed class parameters, `std::mailbox`,
   `fork`/`join`, concurrent SVA, simple constrained `randomize()`.
 - Not supported: covergroups, so there is no functional coverage yet.
-- `bind` resolves parameters in the target module's scope. Take a bound checker's `Cfg` from a
-  package, not from testbench locals. The testbenches instantiate the checker directly.
+- `bind` resolves parameters in the target module's scope. The bind file uses this: each bound
+  checker takes `Cfg` (or `MstCfg`) from its instance. Testbench locals are not visible there.
 - A comment that starts with the word "Verilator" is read as a lint pragma.
 - A bare `#N` without a timescale is in ps. Give delays a unit (`#500us`).
 - `int` variables are 2-state and start at 0, so they need no initial value.
@@ -152,7 +159,6 @@ each fails.
 - Scoreboard support for atomics and `Intent`.
 - X checks: run with `--x-assign unique --x-initial unique`.
 - Formal checks of the pure SVA rules.
-- Bind file for `tl_assert` onto the RTL ports, for internal links (`tl_xbar`).
 
 ## References
 
