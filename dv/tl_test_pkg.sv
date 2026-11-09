@@ -251,10 +251,13 @@ package tl_test_pkg;
     parameter bit MemOpsOnly = 0, // only Get / PutFullData / PutPartialData
     parameter int unsigned AddrSpaceBytes = 0, // keep addresses below N (power of two); 0 = no limit.
                                                // A small range makes reads hit earlier writes.
+    parameter longint unsigned AddrBase = 0, // with AddrSpaceBytes: addresses in [base, base + N),
+                                             // base a multiple of N
     parameter int unsigned MaxOutstanding = 1, // max requests in flight, at most 2**MstWidth
     // No two requests in flight touch the same bytes. Responses from different sources are not
     // ordered, so a scoreboard can only predict reads that no in-flight write overlaps.
-    parameter bit NoAddrOverlap = 0
+    parameter bit NoAddrOverlap = 0,
+    parameter int unsigned MaxDStall = 0 // max random cycles with `d_ready` low before each D beat
   );
     `TL_TYPEDEF_FIELDS_ANON_T(Cfg)
 
@@ -344,7 +347,8 @@ package tl_test_pkg;
       b.source  = '0; // set later from the source pool
       // Limit to the address range, then align to the size.
       b.address = addr_t'($urandom);
-      if (AddrSpaceBytes != 0) b.address = b.address & addr_t'(AddrSpaceBytes - 1);
+      if (AddrSpaceBytes != 0) b.address = addr_t'(AddrBase) |
+                                           (b.address & addr_t'(AddrSpaceBytes - 1));
       b.address = b.address & ~((addr_t'(1) << size) - 1);
       b.mask    = (op == PutPartialData) ? (nat_mask(size, b.address) & mask_t'($urandom)) :
                   nat_mask(size, b.address);
@@ -375,10 +379,14 @@ package tl_test_pkg;
     task automatic recv_d_msg(output int unsigned src);
       d_beat_t     db;
       int unsigned d_nb;
+      repeat ($urandom_range(0, MaxDStall)) drv.cycle_end(); // random backpressure
       drv.recv_d(db);
       src  = int'(db.source);
       d_nb = tl_num_beats(d_opcode_has_data(db.opcode), int'(db.size), Cfg.DataWidth);
-      for (int unsigned i = 1; i < d_nb; i++) drv.recv_d(db);
+      for (int unsigned i = 1; i < d_nb; i++) begin
+        repeat ($urandom_range(0, MaxDStall)) drv.cycle_end();
+        drv.recv_d(db);
+      end
     endtask
 
     /// Send one request, then receive its response.

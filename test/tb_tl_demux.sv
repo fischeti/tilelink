@@ -238,7 +238,7 @@ module tb_tl_demux;
 
   // A 256-byte range covers all ports. No two requests in flight overlap.
   typedef tl_rand_master #(.Cfg(Cfg), .Level(UH), .TA(TA), .TT(TT), .MemOpsOnly(1'b1),
-                           .AddrSpaceBytes(256), .MaxOutstanding(4), .NoAddrOverlap(1'b1)) master_t;
+                           .AddrSpaceBytes(256), .MaxOutstanding(4), .NoAddrOverlap(1'b1), .MaxDStall(2)) master_t;
   typedef tl_monitor #(.Cfg(Cfg), .TA(TA), .TT(TT)) monitor_t;
 
   mailbox #(a_beat_t) a_mbx;
