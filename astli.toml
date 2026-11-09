@@ -27,3 +27,9 @@ args = ["-CFLAGS", "-DVL_USER_FINISH -DVL_USER_STOP -DVL_USER_FATAL", "test/veri
 
 [dependencies]
 common_cells = { git = "https://github.com/pulp-platform/common_cells.git", version = "2.0.0-beta.3" }
+
+# common_cells has no astli.toml, so astli reads all of it. Its formal property files bind into
+# the cells, and `formal/deprecated/fifo_v3_properties.sv` uses parameter names `cc_fifo` no
+# longer has.
+[described.common_cells]
+exclude = ["formal/**"]
