@@ -92,13 +92,14 @@ use `NoAddrOverlap`. Without it, the scoreboard fails as soon as a cut sits in f
 ```
 astli.toml         package, `vip` feature, build profiles
 include/tilelink/  typedef.svh, assign.svh
-rtl/               tl_pkg.sv, tl_cut.sv, tl_err_slv.sv, tl_demux.sv, tl_mux.sv,
+rtl/               tl_pkg.sv, tl_cut.sv, tl_err_slv.sv, tl_demux.sv, tl_mux.sv, tl_xbar.sv,
                    tl_burst_lock.sv (burst tracking for the demux and mux)
 dv/                reusable VIP (feature `vip`)
 test/              this repo's testbenches (`dev`, not exported)
   log.svh          ANSI colors; the VIP must not include it
   tl_tb_pkg.sv     tl_testcase: records checks, sets the exit code
   tl_cut_bench.sv  tb_tl_cut's checks for one cut depth
+  tl_xbar_bench.sv tb_tl_xbar's checks for one cut depth
 ```
 
 ## Running
@@ -131,6 +132,7 @@ reports them through `tl_tb_pkg::tl_testcase`. A timeout is a failure. To let er
 | `tb_tl_err_slv` | `tl_err_slv` denies every request, marks data beats corrupt, and sends the right number of beats per burst |
 | `tb_tl_demux` | `tl_demux` with three memories and an error slave: data correct, every port used, select held during A bursts, D bursts not interleaved |
 | `tb_tl_mux` | `tl_mux` with four masters on one memory: data correct per port, responses back on the right port, A bursts not interleaved |
+| `tb_tl_xbar` | `tl_xbar` 3x3 with 0 and 1 cuts per link: data correct, every master reaches every memory, unmapped requests denied or sent to the default port, latency `NumCuts` |
 
 These were checked by breaking the DUT or the VIP. `tb_tl_cut`: bypassing the spill registers fails the latency
 check, and flipping a data bit fails the scoreboard. `tb_tl_err_slv`: clearing `denied` or `corrupt`,
@@ -139,7 +141,9 @@ responses to the oldest request instead of by source fails every seed. `tb_tl_de
 or D burst lock fails the checkers and the scoreboard, and taking `a_ready` from the wrong port
 deadlocks into the timeout. `tb_tl_mux`: dropping the A burst lock or the port bits in the source,
 routing D by the wrong source bits, or taking `d_ready` from the wrong port each fails. The last
-one needs `MaxDStall`: masters that always take D hide it.
+one needs `MaxDStall`: masters that always take D hide it. `tb_tl_xbar`: ignoring the default port,
+not routing unmapped requests to the error slave, or miswiring the links between demuxes and muxes
+each fails.
 
 ## Open items
 
@@ -148,7 +152,6 @@ one needs `MaxDStall`: masters that always take D hide it.
 - Scoreboard support for atomics and `Intent`.
 - X checks: run with `--x-assign unique --x-initial unique`.
 - Formal checks of the pure SVA rules.
-- Next RTL: `tl_xbar`.
 - Bind file for `tl_assert` onto the RTL ports, for internal links (`tl_xbar`).
 
 ## References
