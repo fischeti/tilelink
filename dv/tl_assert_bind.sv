@@ -32,6 +32,15 @@ bind tl_err_slv tl_assert #(
   .tl_rsp_i(slv_rsp_o)
 );
 
+bind tl_to_mem tl_assert #(
+  .Cfg(Cfg)
+) i_tl_assert_slv (
+  .clk_i   (clk_i),
+  .rst_ni  (rst_ni),
+  .tl_req_i(slv_req_i),
+  .tl_rsp_i(slv_rsp_o)
+);
+
 bind tl_demux tl_assert #(
   .Cfg(Cfg)
 ) i_tl_assert_slv (

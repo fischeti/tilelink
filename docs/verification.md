@@ -24,7 +24,7 @@ scope. The checker and the random master take the conformance level as a paramet
 | Layer | File | What it does |
 |---|---|---|
 | Checker | `dv/tl_assert.sv` | Protocol checker with struct ports, for binding onto a DUT |
-| Bound checkers | `dv/tl_assert_bind.sv` | Binds `tl_assert` onto every port of `tl_cut`, `tl_err_slv`, `tl_demux` and `tl_mux` (array ports through `dv/tl_assert_ports.sv`) |
+| Bound checkers | `dv/tl_assert_bind.sv` | Binds `tl_assert` onto every port of `tl_cut`, `tl_err_slv`, `tl_to_mem`, `tl_demux` and `tl_mux` (array ports through `dv/tl_assert_ports.sv`) |
 | DV package | `dv/tl_test_pkg.sv` | Beat classes, driver, random master and slave, monitor, scoreboard |
 | Memory model | `dv/tl_sim_mem.sv` | Memory slave for end-to-end data checks; several requests, optionally out of order |
 | TB interface | `dv/tl_if.sv` | `tl_if` interface for the class-based driver |
@@ -100,6 +100,7 @@ use `NoAddrOverlap`. Without it, the scoreboard fails as soon as a cut sits in f
 astli.toml         package, `vip` feature, build profiles
 include/tilelink/  typedef.svh, assign.svh
 rtl/               tl_pkg.sv, tl_cut.sv, tl_err_slv.sv, tl_demux.sv, tl_mux.sv, tl_xbar.sv,
+                   tl_to_mem.sv,
                    tl_burst_lock.sv (burst tracking for the demux and mux)
 dv/                reusable VIP (feature `vip`)
 test/              this repo's testbenches (`dev`, not exported)
@@ -107,6 +108,7 @@ test/              this repo's testbenches (`dev`, not exported)
   tl_tb_pkg.sv     tl_testcase: records checks, sets the exit code
   tl_cut_bench.sv  tb_tl_cut's checks for one cut depth
   tl_xbar_bench.sv tb_tl_xbar's checks for one cut depth
+  mem_model.sv     SRAM-style memory with random grants and latencies, for tb_tl_to_mem
 ```
 
 ## Running
@@ -140,6 +142,7 @@ reports them through `tl_tb_pkg::tl_testcase`. A timeout is a failure. To let er
 | `tb_tl_demux` | `tl_demux` with three memories and an error slave: data correct, every port used, select held during A bursts, D bursts not interleaved |
 | `tb_tl_mux` | `tl_mux` with four masters on one memory: data correct per port, responses back on the right port, A bursts not interleaved |
 | `tb_tl_xbar` | `tl_xbar` 3x3 with 0 and 1 cuts per link: data correct, every master reaches every memory, unmapped requests denied or sent to the default port, latency `NumCuts` |
+| `tb_tl_to_mem` | `tl_to_mem` on `mem_model`: data correct for all opcodes, atomics denied, credit and descriptor limits reached, one beat per cycle with an ideal memory |
 
 These were checked by breaking the DUT or the VIP. `tb_tl_cut`: bypassing the spill registers fails the latency
 check, and flipping a data bit fails the scoreboard. `tb_tl_err_slv`: clearing `denied` or `corrupt`,
@@ -150,7 +153,8 @@ deadlocks into the timeout. `tb_tl_mux`: dropping the A burst lock or the port b
 routing D by the wrong source bits, or taking `d_ready` from the wrong port each fails. The last
 one needs `MaxDStall`: masters that always take D hide it. `tb_tl_xbar`: ignoring the default port,
 not routing unmapped requests to the error slave, or miswiring the links between demuxes and muxes
-each fails.
+each fails. `tb_tl_to_mem`: dropping the beat offset from the address, the credit limit, the reads
+per Get beat, or the descriptor FIFO's full check each fails.
 
 ## Open items
 

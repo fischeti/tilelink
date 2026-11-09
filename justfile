@@ -1,5 +1,5 @@
 # Testbenches run by `just test`.
-tbs := "tb_tl_assert tb_tl_driver tb_tl_scoreboard tb_tl_cut tb_tl_err_slv tb_tl_demux tb_tl_mux tb_tl_xbar"
+tbs := "tb_tl_assert tb_tl_driver tb_tl_scoreboard tb_tl_cut tb_tl_err_slv tb_tl_demux tb_tl_mux tb_tl_xbar tb_tl_to_mem"
 
 # `--top` for every testbench.
 tops := "--top " + replace(tbs, " ", " --top ")
