@@ -78,6 +78,14 @@ package tl_pkg;
     endcase
   endfunction
 
+  /// Config of the manager port of a `tl_mux` with `num_ports` inputs: the source gets the port
+  /// index as extra upper bits.
+  function automatic tl_cfg_t tl_mux_cfg(input tl_cfg_t cfg, input int unsigned num_ports);
+    tl_cfg_t c = cfg;
+    c.MstWidth = cfg.MstWidth + $clog2(num_ports);
+    return c;
+  endfunction
+
   /// Number of beats of a message on a `bus_bytes`-wide bus. Messages without data are one beat.
   /// Synthesizable when `bus_bytes` is a constant power of two.
   function automatic int unsigned tl_num_beats(

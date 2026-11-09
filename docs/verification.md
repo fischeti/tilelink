@@ -61,7 +61,8 @@ Not checked yet: `param` values.
   clock edge, inputs are sampled at `TT`.
 - `tl_rand_master` sends legal random requests. Each takes a free source ID, so `MaxOutstanding`
   requests can be in flight. Responses may come in any order. With `NoAddrOverlap`, no two
-  requests in flight touch the same bytes.
+  requests in flight touch the same bytes. `AddrBase` and `AddrSpaceBytes` set its address window,
+  and `MaxDStall` holds `d_ready` low for random cycles.
 - `tl_rand_slave` answers in order or, with `OutOfOrder`, in random order, with random stalls and
   `denied` responses.
 - `tl_monitor` sends accepted beats to mailboxes. `tl_scoreboard` keeps its own copy of memory and
@@ -91,7 +92,7 @@ use `NoAddrOverlap`. Without it, the scoreboard fails as soon as a cut sits in f
 ```
 astli.toml         package, `vip` feature, build profiles
 include/tilelink/  typedef.svh, assign.svh
-rtl/               tl_pkg.sv, tl_cut.sv, tl_err_slv.sv, tl_demux.sv
+rtl/               tl_pkg.sv, tl_cut.sv, tl_err_slv.sv, tl_demux.sv, tl_mux.sv
 dv/                reusable VIP (feature `vip`)
 test/              this repo's testbenches (`dev`, not exported)
   log.svh          ANSI colors; the VIP must not include it
@@ -128,13 +129,16 @@ reports them through `tl_tb_pkg::tl_testcase`. A timeout is a failure. To let er
 | `tb_tl_cut` | `tl_cut` with 0, 1 and 3 cuts loses no beats, keeps data intact, and adds exactly `NumCuts` cycles per channel |
 | `tb_tl_err_slv` | `tl_err_slv` denies every request, marks data beats corrupt, and sends the right number of beats per burst |
 | `tb_tl_demux` | `tl_demux` with three memories and an error slave: data correct, every port used, select held during A bursts, D bursts not interleaved |
+| `tb_tl_mux` | `tl_mux` with four masters on one memory: data correct per port, responses back on the right port, A bursts not interleaved |
 
 These were checked by breaking the DUT or the VIP. `tb_tl_cut`: bypassing the spill registers fails the latency
 check, and flipping a data bit fails the scoreboard. `tb_tl_err_slv`: clearing `denied` or `corrupt`,
 or sending the wrong number of A or D beats, fails a check or times out. `tb_tl_scoreboard`: matching
 responses to the oldest request instead of by source fails every seed. `tb_tl_demux`: dropping the A
 or D burst lock fails the checkers and the scoreboard, and taking `a_ready` from the wrong port
-deadlocks into the timeout.
+deadlocks into the timeout. `tb_tl_mux`: dropping the A burst lock or the port bits in the source,
+routing D by the wrong source bits, or taking `d_ready` from the wrong port each fails. The last
+one needs `MaxDStall`: masters that always take D hide it.
 
 ## Open items
 
@@ -143,7 +147,7 @@ deadlocks into the timeout.
 - Scoreboard support for atomics and `Intent`.
 - X checks: run with `--x-assign unique --x-initial unique`.
 - Formal checks of the pure SVA rules.
-- Next RTL: `tl_mux`, then `tl_xbar`.
+- Next RTL: `tl_xbar`.
 - Bind file for `tl_assert` onto the RTL ports, for internal links (`tl_xbar`).
 
 ## References
