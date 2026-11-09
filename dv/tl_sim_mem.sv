@@ -34,10 +34,13 @@ module tl_sim_mem #(
   localparam int unsigned ByteW    = Cfg.DataWidth;
   localparam type         chan_d_t = `TL_CHAN_D_T(Cfg);
 
-  // Memory, one entry per byte.
+  // Memory, one entry per byte. Only the process below reads and writes it.
   logic [7:0] mem[addr_t];
   function automatic logic [7:0] rd_byte(input addr_t a);
     return mem.exists(a) ? mem[a] : 8'h00;
+  endfunction
+  function automatic void wr_byte(input addr_t a, input logic [7:0] v);
+    mem[a] = v;
   endfunction
 
   typedef struct {
@@ -47,7 +50,7 @@ module tl_sim_mem #(
     addr_t     base; // request address, aligned to the bus word
   } held_t;
 
-  // State. Only the process below writes it, with blocking assignments.
+  // State. Only the process below writes it.
   held_t       a_cur;     // request whose A beats are being accepted
   int unsigned a_cnt;     // A beats of `a_cur` accepted so far
   held_t       held_q[$]; // fully accepted, not yet answered
@@ -88,87 +91,104 @@ module tl_sim_mem #(
     return d;
   endfunction
 
-  // Plain `always` with blocking assignments for the state: IEEE 1800 §6.21 forbids non-blocking
-  // assignment to an associative array, and the queue is easier to update in place.
-  always @(posedge clk_i or negedge rst_ni) begin
+  // State updates are non-blocking, from the automatic copies below. The queue and the memory
+  // change in place.
+  always_ff @(posedge clk_i or negedge rst_ni) begin
     if (!rst_ni) begin
       held_q.delete();
-      a_cnt    = 0;
-      d_busy   = 1'b0;
-      d_cnt    = 0;
-      d_inj    = 1'b0;
-      injected = 1'b0;
-      stall    = 0;
+      a_cnt     <= 0;
+      d_busy    <= 1'b0;
+      d_cnt     <= 0;
+      d_inj     <= 1'b0;
+      injected  <= 1'b0;
+      stall     <= 0;
       a_ready_q <= 1'b0;
       d_valid_q <= 1'b0;
       d_q       <= '0;
     end else begin
-      automatic bit new_beat = 1'b0; // present a new D beat in the next cycle
+      automatic held_t       a_c = a_cur;
+      automatic int unsigned a_n = a_cnt;
+      automatic held_t       d_c = d_cur;
+      automatic bit          busy = d_busy;
+      automatic int unsigned d_n = d_cnt;
+      automatic bit          inj = d_inj;
+      automatic bit          used = injected;
+      automatic int unsigned st = stall;
+      automatic bit          new_beat = 1'b0; // present a new D beat in the next cycle
 
       // A: accept a beat. The first beat of a message holds a place for it.
       if (req_i.a_valid && a_ready_q) begin
         automatic int unsigned a_nb;
-        if (a_cnt == 0) begin
-          a_cur.op   = req_i.a.opcode;
-          a_cur.size = req_i.a.size;
-          a_cur.src  = req_i.a.source;
-          a_cur.base = req_i.a.address & ~addr_t'(ByteW - 1);
+        if (a_n == 0) begin
+          a_c.op   = req_i.a.opcode;
+          a_c.size = req_i.a.size;
+          a_c.src  = req_i.a.source;
+          a_c.base = req_i.a.address & ~addr_t'(ByteW - 1);
         end
-        if ((a_cur.op == PutFullData) || (a_cur.op == PutPartialData)) begin
+        if ((a_c.op == PutFullData) || (a_c.op == PutPartialData)) begin
           for (int unsigned b = 0; b < ByteW; b++) begin
-            if (req_i.a.mask[b]) mem[a_cur.base+a_cnt*ByteW+b] = req_i.a.data[8*b +: 8];
+            if (req_i.a.mask[b]) wr_byte(a_c.base + a_n * ByteW + b, req_i.a.data[8*b +: 8]);
           end
         end
-        a_nb = tl_num_beats(a_opcode_has_data(a_cur.op), int'(a_cur.size), ByteW);
-        if (a_cnt + 1 == a_nb) begin
-          held_q.push_back(a_cur);
-          a_cnt = 0;
+        a_nb = tl_num_beats(a_opcode_has_data(a_c.op), int'(a_c.size), ByteW);
+        if (a_n + 1 == a_nb) begin
+          held_q.push_back(a_c);
+          a_n = 0;
         end else begin
-          a_cnt++;
+          a_n++;
         end
       end
 
       // D: a beat was accepted.
       if (d_valid_q && req_i.d_ready) begin
         automatic int unsigned d_nb = tl_num_beats(
-            d_opcode_has_data(a_to_d_opcode(d_cur.op)), int'(d_cur.size), ByteW
+            d_opcode_has_data(a_to_d_opcode(d_c.op)), int'(d_c.size), ByteW
         );
-        if (d_inj) injected = 1'b1;
-        if (d_cnt + 1 == d_nb) begin
-          d_busy = 1'b0;
-          d_cnt  = 0;
-          stall  = $urandom_range(0, MaxStall);
+        if (inj) used = 1'b1;
+        if (d_n + 1 == d_nb) begin
+          busy = 1'b0;
+          d_n  = 0;
+          st   = $urandom_range(0, MaxStall);
         end else begin
-          d_cnt++;
+          d_n++;
           new_beat = 1'b1;
         end
       end
 
       // D: start the next response.
-      if (!d_busy && (stall > 0)) begin
-        stall--;
-      end else if (!d_busy && (held_q.size() > 0)) begin
+      if (!busy && (st > 0)) begin
+        st--;
+      end else if (!busy && (held_q.size() > 0)) begin
         automatic int unsigned idx = OutOfOrder ? $urandom_range(0, held_q.size() - 1) : 0;
-        d_cur = held_q[idx];
+        d_c = held_q[idx];
         held_q.delete(idx);
-        d_busy   = 1'b1;
-        d_cnt    = 0;
+        busy     = 1'b1;
+        d_n      = 0;
         new_beat = 1'b1;
       end
 
       // Outputs for the next cycle. A rejected D beat stays as it is.
       if (new_beat) begin
-        d_inj = inject_i &&
-                !injected &&
-                (d_cnt == 0) &&
-                (d_cur.op != ArithmeticData) &&
-                (d_cur.op != LogicalData) &&
-                d_opcode_has_data(a_to_d_opcode(d_cur.op));
-        d_q <= d_beat(d_cur, d_cnt, d_inj);
+        inj = inject_i &&
+              !used &&
+              (d_n == 0) &&
+              (d_c.op != ArithmeticData) &&
+              (d_c.op != LogicalData) &&
+              d_opcode_has_data(a_to_d_opcode(d_c.op));
+        d_q <= d_beat(d_c, d_n, inj);
       end
-      d_valid_q <= d_busy;
+      d_valid_q <= busy;
       // Take a new message only if there is room for it; finish a burst once started.
-      a_ready_q <= (a_cnt != 0) || (held_q.size() + int'(d_busy) < MaxOutstanding);
+      a_ready_q <= (a_n != 0) || (held_q.size() + int'(busy) < MaxOutstanding);
+
+      a_cur    <= a_c;
+      a_cnt    <= a_n;
+      d_cur    <= d_c;
+      d_busy   <= busy;
+      d_cnt    <= d_n;
+      d_inj    <= inj;
+      injected <= used;
+      stall    <= st;
     end
   end
 endmodule
