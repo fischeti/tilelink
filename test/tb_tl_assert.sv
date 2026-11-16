@@ -6,6 +6,7 @@
 `include "tilelink/typedef.svh"
 `include "log.svh"
 
+(* astli_test *)
 module tb_tl_assert;
   import tl_pkg::*;
   import tl_tb_pkg::tl_testcase;

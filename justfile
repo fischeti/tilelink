@@ -1,9 +1,3 @@
-# Testbenches run by `just test`.
-tbs := "tb_tl_assert tb_tl_driver tb_tl_scoreboard tb_tl_cut tb_tl_err_slv tb_tl_demux tb_tl_mux tb_tl_xbar tb_tl_to_mem"
-
-# `--top` for every testbench.
-tops := "--top " + replace(tbs, " ", " --top ")
-
 # List available recipes.
 default:
     @just --list
@@ -12,30 +6,32 @@ default:
 fmt:
     astli fmt
 
-# Check formatting, lint and design.
+# Check formatting, lint and design, every test's points included. `astli check` takes one point
+# at a time: with several points of one test, it reports each assignment as driven twice
+# (fischeti/astli#491).
 lint:
+    #!/usr/bin/env bash
+    set -euo pipefail
     astli fmt --check
-    astli lint {{tops}}
-    astli check {{tops}}
+    astli lint --tests
+    astli test --list | while read -r point; do astli check -q --top "$point"; done
 
-# Build and run one testbench. Run from the package root: the build args use relative paths.
-sim top *args:
-    astli run --top {{top}} -- +verilator+quiet {{args}}
-
-# Run all testbenches.
-test:
+# Build and run every test point, or those whose name holds `filter`: `just test xbar`. `args` go
+# to `astli test`, as in `just test xbar --seeds 8`. One `astli test` per point: checking several
+# points of one test together reports each assignment as driven twice, which stops every build
+# (fischeti/astli#491).
+test filter="" *args:
     #!/usr/bin/env bash
     set -uo pipefail
     rc=0
-    for tb in {{tbs}}; do
-      just sim "$tb" || rc=1
-    done
-    if [ "$rc" -eq 0 ]; then echo "=== regression: PASS ==="; else echo "=== regression: FAIL ==="; fi
+    while read -r point; do
+      astli test --exact "$point" {{args}} -- +verilator+quiet || rc=1
+    done < <(astli test -q --list {{filter}})
     exit $rc
 
 # Write the file list for slang-server.
 flist:
-    astli files -q {{tops}} > .slang/tilelink.f
+    astli files -q > .slang/tilelink.f
 
 # Remove build output.
 clean:

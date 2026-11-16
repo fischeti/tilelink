@@ -16,7 +16,7 @@ scope. The checker and the random master take the conformance level as a paramet
 - **astli** manages the package, its dependencies and the builds (`astli.toml`).
 - **Verilator is the simulator** (≥ 5.050). No UVM, no cocotb: the VIP is plain SystemVerilog, so
   other projects and simulators can reuse it.
-- **Testbenches decide pass/fail.** Each one exits 0 or 1. The `justfile` only builds and runs.
+- **Testbenches decide pass/fail.** Each one exits 0 or 1. `astli test` only builds and runs.
 - **Formal is deferred**, since no formal tool is installed.
 
 ## Components
@@ -114,14 +114,26 @@ test/              this repo's testbenches (`dev`, not exported)
 ## Running
 
 ```
-just test                    # all testbenches
-just sim tb_tl_scoreboard    # one testbench (astli run)
-just lint                    # astli fmt --check, lint, check
+just test                    # every test point
+just test xbar               # the points whose name holds `xbar`
+just test xbar --seeds 8     # each under 8 random seeds
+just lint                    # astli fmt --check, lint, check of every point
 just fmt                     # astli fmt
+astli test --list            # the points
+astli test --exact 'tb_tl_xbar[NumCuts=1]' --seed 7 --nocapture  # one run, with its output
 ```
 
-Run these from the package root: the Verilator args in `astli.toml` (`test/verilator_hooks.cpp`,
-`-Itest`) are relative paths. Builds go to `.astli/build/`.
+Every `tb_*` module is marked `(* astli_test *)`, so `astli test` finds it without a list.
+`tb_tl_cut` and `tb_tl_xbar` sweep `NumCuts` with `astli_sweep`, one point per value, such as
+`tb_tl_cut[NumCuts=3]`. A run's seed comes from its point name, or from `--seed` or `--seeds`, and
+reaches `$urandom` through `+verilator+seed`, so the testbenches set no seed of their own. A failure
+prints the command that repeats it.
+
+`just test` runs one `astli test` per point: checking two points of one test together reports
+every assignment in them as driven twice, which stops all builds (fischeti/astli#491). `just lint`
+checks one point at a time for the same reason.
+
+Builds go to `.astli/build/`.
 
 Each testbench runs all its phases, including the ones that inject errors, in one simulation and
 reports them through `tl_tb_pkg::tl_testcase`. A timeout is a failure. To let error phases run,
@@ -136,12 +148,12 @@ reports them through `tl_tb_pkg::tl_testcase`. A timeout is a failure. To let er
 |---|---|
 | `tb_tl_assert` | The checker accepts legal traffic and flags each kind of violation |
 | `tb_tl_driver` | Random master and slave produce legal traffic with 4 in flight, out of order |
-| `tb_tl_scoreboard` | Scoreboard and `tl_sim_mem` agree over 8 seeds with 4 requests in flight, answered out of order, and catch a corrupted read |
-| `tb_tl_cut` | `tl_cut` with 0, 1 and 3 cuts loses no beats, keeps data intact, and adds exactly `NumCuts` cycles per channel |
+| `tb_tl_scoreboard` | Scoreboard and `tl_sim_mem` agree with 4 requests in flight, answered out of order, and catch a corrupted read |
+| `tb_tl_cut` | `tl_cut` with 0, 1 and 3 cuts (one point each) loses no beats, keeps data intact, and adds exactly `NumCuts` cycles per channel |
 | `tb_tl_err_slv` | `tl_err_slv` denies every request, marks data beats corrupt, and sends the right number of beats per burst |
 | `tb_tl_demux` | `tl_demux` with three memories and an error slave: data correct, every port used, select held during A bursts, D bursts not interleaved |
 | `tb_tl_mux` | `tl_mux` with four masters on one memory: data correct per port, responses back on the right port, A bursts not interleaved |
-| `tb_tl_xbar` | `tl_xbar` 3x3 with 0 and 1 cuts per link: data correct, every master reaches every memory, unmapped requests denied or sent to the default port, latency `NumCuts` |
+| `tb_tl_xbar` | `tl_xbar` 3x3 with 0 and 1 cuts per link (one point each): data correct, every master reaches every memory, unmapped requests denied or sent to the default port, latency `NumCuts` |
 | `tb_tl_to_mem` | `tl_to_mem` on `mem_model`: data correct for all opcodes, atomics denied, credit and descriptor limits reached, one beat per cycle with an ideal memory |
 
 These were checked by breaking the DUT or the VIP. `tb_tl_cut`: bypassing the cuts fails the latency

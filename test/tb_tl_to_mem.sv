@@ -7,6 +7,7 @@
 `include "tilelink/assign.svh"
 `include "log.svh"
 
+(* astli_test *)
 module tb_tl_to_mem;
   import tl_pkg::*;
   import tl_test_pkg::*;
@@ -225,7 +226,6 @@ module tb_tl_to_mem;
     ;
 
     // ---- random traffic ----
-    void'($urandom(1));
     mst.run(NTxn); // returns after the last response
     repeat (20) @(posedge clk);
 

@@ -1,8 +1,12 @@
-// Test for `tl_xbar`: runs the checks in `tl_xbar_bench` with 0 and 1 cuts per link, side by side.
+// Test for `tl_xbar`: runs the checks in `tl_xbar_bench`, once per swept `NumCuts` per link.
+(* astli_test *)
 module tb_tl_xbar;
   import tl_tb_pkg::tl_testcase;
 
   localparam time TCLK = 10ns;
+
+  (* astli_sweep = "0, 1" *)
+  parameter int unsigned NumCuts = 0;
 
   logic clk, rst_n;
   initial begin
@@ -11,14 +15,8 @@ module tb_tl_xbar;
   end
 
   tl_xbar_bench #(
-    .NumCuts(0)
-  ) i_cut0 (
-    .clk_i (clk),
-    .rst_ni(rst_n)
-  );
-  tl_xbar_bench #(
-    .NumCuts(1)
-  ) i_cut1 (
+    .NumCuts(NumCuts)
+  ) i_bench (
     .clk_i (clk),
     .rst_ni(rst_n)
   );
@@ -31,8 +29,7 @@ module tb_tl_xbar;
     repeat (4) @(posedge clk);
     rst_n = 1'b1;
 
-    i_cut0.run(tc);
-    i_cut1.run(tc);
+    i_bench.run(tc);
     tc.finish();
   end
 

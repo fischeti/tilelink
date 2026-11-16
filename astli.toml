@@ -14,16 +14,5 @@ vip = { sources = ["dv/**"] }
 deny = ["suspicious", "lowrisc", "restriction"]
 allow = ["explicit-begin"]
 
-[profile.dev]
-trace = false
-
-# Quieter $finish/$stop/$fatal handlers; the testbenches print their own result.
-# `-Itest`: Verilator does not get the includer's directory (fischeti/astli#289).
-[profile.dev.verilator]
-args = ["-CFLAGS", "-DVL_USER_FINISH -DVL_USER_STOP -DVL_USER_FATAL", "test/verilator_hooks.cpp", "-Itest"]
-
-[profile.release.verilator]
-args = ["-CFLAGS", "-DVL_USER_FINISH -DVL_USER_STOP -DVL_USER_FATAL", "test/verilator_hooks.cpp", "-Itest"]
-
 [dependencies]
 chlotzli = { git = "git@github.com:fischeti/chlotzli.git", rev = "main" }

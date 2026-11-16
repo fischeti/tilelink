@@ -5,6 +5,7 @@
 `include "tilelink/assign.svh"
 `include "log.svh"
 
+(* astli_test *)
 module tb_tl_driver;
   import tl_pkg::*;
   import tl_test_pkg::*;

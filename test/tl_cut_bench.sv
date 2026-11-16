@@ -1,4 +1,4 @@
-// Checks for one `tl_cut` depth. `tb_tl_cut` calls `run()` once per instance.
+// Checks for one `tl_cut` depth. `tb_tl_cut` calls `run()` once.
 //   * Random master (4 in flight) -> cut -> out-of-order random slave: no violations on either side,
 //     and the same number of beats on both sides.
 //   * Random master (4 in flight) -> cut -> out-of-order `tl_sim_mem`, with a scoreboard: read data
@@ -245,7 +245,6 @@ module tl_cut_bench #(
                        dn_d_beats));
 
     // ---- memory traffic ----
-    void'($urandom(1));
     mem_mst.run(NMem);
     repeat (20) @(posedge clk_i);
     tc.check((sb.n_errors == 0) &&

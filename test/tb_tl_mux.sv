@@ -7,6 +7,7 @@
 `include "tilelink/assign.svh"
 `include "log.svh"
 
+(* astli_test *)
 module tb_tl_mux;
   import tl_pkg::*;
   import tl_test_pkg::*;
@@ -149,7 +150,6 @@ module tb_tl_mux;
         sb.run();
       join_none
       ;
-      void'($urandom(i + 1));
       mst.run(NTxn); // returns after the last response
       repeat (20) @(posedge clk);
 

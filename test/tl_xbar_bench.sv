@@ -1,4 +1,4 @@
-// Checks for one `tl_xbar` configuration. `tb_tl_xbar` calls `run()` once per instance.
+// Checks for one `tl_xbar` configuration. `tb_tl_xbar` calls `run()` once.
 //
 // Three masters, three `tl_sim_mem` slaves. Master `m` owns the window `[m * 0x400, (m+1) * 0x400)`:
 // `0x000..0x2ff` of it map to memories 0..2, `0x300..0x3ff` are unmapped. Masters 0 and 1 have no
@@ -255,7 +255,6 @@ module tl_xbar_bench #(
         sb.run();
       join_none
       ;
-      void'($urandom(i + 1 + 10 * NumCuts));
       mst.run(NTxn); // returns after the last response
       repeat (20) @(posedge clk_i);
 

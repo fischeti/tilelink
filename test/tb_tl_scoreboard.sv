@@ -1,11 +1,12 @@
 // Test for the monitor, scoreboard and `tl_sim_mem`.
-//   * Random Get/Put traffic, 4 in flight, answered out of order by `tl_sim_mem`, once per seed: no
-//     scoreboard errors, no violations, and some responses overtake older requests.
+//   * Random Get/Put traffic, 4 in flight, answered out of order by `tl_sim_mem`: no scoreboard
+//     errors, no violations, and some responses overtake older requests.
 //   * One corrupted read response: the scoreboard reports it, `tl_assert` does not.
 `include "tilelink/typedef.svh"
 `include "tilelink/assign.svh"
 `include "log.svh"
 
+(* astli_test *)
 module tb_tl_scoreboard;
   import tl_pkg::*;
   import tl_test_pkg::*;
@@ -15,12 +16,9 @@ module tb_tl_scoreboard;
   `TL_TYPEDEF_ALL(tl, Cfg)
 
   localparam time         TCLK = 10ns;
-  localparam time         TA   = 2ns; // drive delay
-  localparam time         TT   = 8ns; // sample delay
-  localparam int unsigned NTxn = 300; // requests per seed
-
-  localparam int unsigned NumSeeds        = 8;
-  localparam int unsigned Seeds[NumSeeds] = '{1, 2, 3, 4, 5, 6, 7, 8};
+  localparam time         TA   = 2ns;  // drive delay
+  localparam time         TT   = 8ns;  // sample delay
+  localparam int unsigned NTxn = 1000; // random requests
 
   logic clk, rst_n;
   initial begin
@@ -89,7 +87,7 @@ module tb_tl_scoreboard;
   tl_testcase  tc;
 
   initial begin
-    automatic int unsigned n_msgs0, n_beats0, n_errors0, n_viol0, n_reord0;
+    automatic int unsigned n_errors0, n_viol0;
     automatic a_beat_t     rd;
 
     inject       = 1'b0;
@@ -113,28 +111,18 @@ module tb_tl_scoreboard;
     join_none
     ;
 
-    // ---- random memory traffic, once per seed ----
-    foreach (Seeds[i]) begin
-      n_msgs0   = sb.n_msgs;
-      n_beats0  = sb.n_beats;
-      n_errors0 = sb.n_errors;
-      n_viol0   = i_chk.n_violations;
-      n_reord0  = sb.n_reordered;
+    // ---- random memory traffic ----
+    mst.run(NTxn);
+    repeat (20) @(posedge clk); // let the scoreboard catch up
 
-      void'($urandom(Seeds[i]));
-      mst.run(NTxn);
-      repeat (20) @(posedge clk); // let the scoreboard catch up
-
-      tc.check((sb.n_errors == n_errors0) &&
-               (sb.n_msgs == n_msgs0 + NTxn) &&
-               (sb.n_pending() == 0) &&
-               (i_chk.n_violations == n_viol0) &&
-               (sb.n_reordered > n_reord0),
-               $sformatf("seed %0d: %0d random memory ops, out of order -> all clean", Seeds[i],
-                         NTxn),
-               $sformatf("checked %0d messages (%0d D beats), %0d reordered", sb.n_msgs - n_msgs0,
-                         sb.n_beats - n_beats0, sb.n_reordered - n_reord0));
-    end
+    tc.check((sb.n_errors == 0) &&
+             (sb.n_msgs == NTxn) &&
+             (sb.n_pending() == 0) &&
+             (i_chk.n_violations == 0) &&
+             (sb.n_reordered > 0),
+             $sformatf("%0d random memory ops, out of order -> all clean", NTxn),
+             $sformatf("checked %0d messages (%0d D beats), %0d reordered", sb.n_msgs, sb.n_beats,
+                       sb.n_reordered));
 
     // ---- corrupted read response ----
     n_errors0 = sb.n_errors;
