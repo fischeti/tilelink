@@ -3,7 +3,6 @@
 //   * One misaligned Get: `tl_assert` reports it.
 `include "tilelink/typedef.svh"
 `include "tilelink/assign.svh"
-`include "log.svh"
 
 (* astli_test *)
 module tb_tl_driver;
@@ -38,11 +37,9 @@ module tb_tl_driver;
 
   // Fatal(0) so the test can count violations.
   tl_assert #(
-    .Cfg     (Cfg),
-    .Level   (UH),
-    .Fatal   (1'b0),
-    .LogStyle(`TL_DIM),
-    .LogReset(`TL_RST)
+    .Cfg  (Cfg),
+    .Level(UH),
+    .Fatal(1'b0)
   ) i_chk (
     .clk_i   (clk),
     .rst_ni  (rst_n),

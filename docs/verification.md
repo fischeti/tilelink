@@ -104,7 +104,6 @@ rtl/               tl_pkg.sv, tl_cut.sv, tl_err_slv.sv, tl_demux.sv, tl_mux.sv, 
                    tl_burst_lock.sv (burst tracking for the demux and mux)
 dv/                reusable VIP (feature `vip`)
 test/              this repo's testbenches (`dev`, not exported)
-  log.svh          ANSI colors; the VIP must not include it
   tl_tb_pkg.sv     tl_testcase: records checks, sets the exit code
   tl_cut_bench.sv  tb_tl_cut's checks for one cut depth
   tl_xbar_bench.sv tb_tl_xbar's checks for one cut depth

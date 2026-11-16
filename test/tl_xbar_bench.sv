@@ -8,7 +8,6 @@
 //   * One Get on a quiet bus: each channel takes exactly `NumCuts` cycles from port to port.
 `include "tilelink/typedef.svh"
 `include "tilelink/assign.svh"
-`include "log.svh"
 
 module tl_xbar_bench #(
   parameter int unsigned NumCuts = 0,
@@ -108,11 +107,9 @@ module tl_xbar_bench #(
     );
 
     tl_assert #(
-      .Cfg     (MstCfg),
-      .Level   (UH),
-      .Fatal   (1'b0),
-      .LogStyle(`TL_DIM),
-      .LogReset(`TL_RST)
+      .Cfg  (MstCfg),
+      .Level(UH),
+      .Fatal(1'b0)
     ) i_chk (
       .clk_i   (clk_i),
       .rst_ni  (rst_ni),
@@ -212,11 +209,9 @@ module tl_xbar_bench #(
     assign rsp       = up_rsp[i];
 
     tl_assert #(
-      .Cfg     (Cfg),
-      .Level   (UH),
-      .Fatal   (1'b0),
-      .LogStyle(`TL_DIM),
-      .LogReset(`TL_RST)
+      .Cfg  (Cfg),
+      .Level(UH),
+      .Fatal(1'b0)
     ) i_chk (
       .clk_i   (clk_i),
       .rst_ni  (rst_ni),

@@ -4,7 +4,6 @@
 //     be flagged.
 // The bus is reset between phases.
 `include "tilelink/typedef.svh"
-`include "log.svh"
 
 (* astli_test *)
 module tb_tl_assert;
@@ -46,11 +45,9 @@ module tb_tl_assert;
   // Instantiated directly: Verilator resolves `bind` parameters in the wrong scope.
   // Fatal(0) so the test can count violations.
   tl_assert #(
-    .Cfg     (Cfg),
-    .Level   (UH),
-    .Fatal   (1'b0),
-    .LogStyle(`TL_DIM),
-    .LogReset(`TL_RST)
+    .Cfg  (Cfg),
+    .Level(UH),
+    .Fatal(1'b0)
   ) i_tl_assert (
     .clk_i   (clk),
     .rst_ni  (rst_n),

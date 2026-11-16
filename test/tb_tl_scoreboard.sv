@@ -4,7 +4,6 @@
 //   * One corrupted read response: the scoreboard reports it, `tl_assert` does not.
 `include "tilelink/typedef.svh"
 `include "tilelink/assign.svh"
-`include "log.svh"
 
 (* astli_test *)
 module tb_tl_scoreboard;
@@ -58,11 +57,9 @@ module tb_tl_scoreboard;
   `TL_ASSIGN_TO_REQ(chk_req, bus)
   `TL_ASSIGN_TO_RESP(chk_rsp, bus)
   tl_assert #(
-    .Cfg     (Cfg),
-    .Level   (UH),
-    .Fatal   (1'b0),
-    .LogStyle(`TL_DIM),
-    .LogReset(`TL_RST)
+    .Cfg  (Cfg),
+    .Level(UH),
+    .Fatal(1'b0)
   ) i_chk (
     .clk_i   (clk),
     .rst_ni  (rst_n),
@@ -90,15 +87,13 @@ module tb_tl_scoreboard;
     automatic int unsigned n_errors0, n_viol0;
     automatic a_beat_t     rd;
 
-    inject       = 1'b0;
-    a_mbx        = new();
-    d_mbx        = new();
-    tc           = new("tb_tl_scoreboard");
-    mst          = new(bus);
-    mon          = new(bus, a_mbx, d_mbx);
-    sb           = new(a_mbx, d_mbx);
-    sb.log_style = `TL_DIM; // errors are expected in the last phase
-    sb.log_reset = `TL_RST;
+    inject = 1'b0;
+    a_mbx  = new();
+    d_mbx  = new();
+    tc     = new("tb_tl_scoreboard");
+    mst    = new(bus);
+    mon    = new(bus, a_mbx, d_mbx);
+    sb     = new(a_mbx, d_mbx);
     mst.reset();
     rst_n = 1'b0;
     repeat (4) @(posedge clk);

@@ -5,7 +5,6 @@
 //   * Ideal memory, no backpressure: an 8-beat Get and an 8-beat Put each take one beat per cycle.
 `include "tilelink/typedef.svh"
 `include "tilelink/assign.svh"
-`include "log.svh"
 
 (* astli_test *)
 module tb_tl_to_mem;
@@ -88,11 +87,9 @@ module tb_tl_to_mem;
 
   // Fatal(0) so the test can count violations.
   tl_assert #(
-    .Cfg     (Cfg),
-    .Level   (UH),
-    .Fatal   (1'b0),
-    .LogStyle(`TL_DIM),
-    .LogReset(`TL_RST)
+    .Cfg  (Cfg),
+    .Level(UH),
+    .Fatal(1'b0)
   ) i_chk (
     .clk_i   (clk),
     .rst_ni  (rst_n),

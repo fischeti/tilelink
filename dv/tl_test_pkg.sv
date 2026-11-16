@@ -601,10 +601,6 @@ package tl_test_pkg;
     int unsigned n_reordered = 0; // responses that overtook an older request
     int unsigned n_errors = 0;
 
-    // Optional text printed before and after each error line (e.g. ANSI color codes).
-    string log_style = "";
-    string log_reset = "";
-
     function new(mailbox #(a_beat_t) a_mbx, mailbox #(d_beat_t) d_mbx);
       this.a_mbx = a_mbx;
       this.d_mbx = d_mbx;
@@ -612,7 +608,7 @@ package tl_test_pkg;
 
     function automatic void error(input string msg);
       n_errors++;
-      $display("%s[tl_scoreboard] ERROR: %s%s", log_style, msg, log_reset);
+      $display("[tl_scoreboard] ERROR: %s", msg);
     endfunction
 
     /// Number of requests still waiting for a response.

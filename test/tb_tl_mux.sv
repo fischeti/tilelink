@@ -5,7 +5,6 @@
 //     port), and no beat is lost or duplicated.
 `include "tilelink/typedef.svh"
 `include "tilelink/assign.svh"
-`include "log.svh"
 
 (* astli_test *)
 module tb_tl_mux;
@@ -67,11 +66,9 @@ module tb_tl_mux;
 
   // Fatal(0) so the test can count violations.
   tl_assert #(
-    .Cfg     (MstCfg),
-    .Level   (UH),
-    .Fatal   (1'b0),
-    .LogStyle(`TL_DIM),
-    .LogReset(`TL_RST)
+    .Cfg  (MstCfg),
+    .Level(UH),
+    .Fatal(1'b0)
   ) i_chk_dn (
     .clk_i   (clk),
     .rst_ni  (rst_n),
@@ -111,11 +108,9 @@ module tb_tl_mux;
     assign rsp       = up_rsp[i];
 
     tl_assert #(
-      .Cfg     (Cfg),
-      .Level   (UH),
-      .Fatal   (1'b0),
-      .LogStyle(`TL_DIM),
-      .LogReset(`TL_RST)
+      .Cfg  (Cfg),
+      .Level(UH),
+      .Fatal(1'b0)
     ) i_chk (
       .clk_i   (clk),
       .rst_ni  (rst_n),

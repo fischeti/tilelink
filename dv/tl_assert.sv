@@ -9,12 +9,9 @@ module tl_assert #(
   parameter  tl_pkg::tl_cfg_t   Cfg   = tl_pkg::TlDefaultCfg,
   parameter  tl_pkg::tl_level_e Level = tl_pkg::UH,
   // 1: stop on the first violation with `$error`. 0: only log it and count it in `n_violations`.
-  parameter  bit    Fatal    = 1'b1,
-  // Optional text printed before and after each non-fatal log line (e.g. ANSI color codes).
-  parameter  string LogStyle = "",
-  parameter  string LogReset = "",
-  localparam type   req_t    = `TL_REQ_T(Cfg),
-  localparam type   rsp_t    = `TL_RSP_T(Cfg)
+  parameter  bit  Fatal = 1'b1,
+  localparam type req_t = `TL_REQ_T(Cfg),
+  localparam type rsp_t = `TL_RSP_T(Cfg)
 ) (
   input logic clk_i,
   input logic rst_ni,
@@ -54,8 +51,7 @@ module tl_assert #(
   function automatic void violation(input string msg);
     n_violations++;
     if (Fatal) $error("[tl_assert] %s", msg);
-    // Styles go in as `%s` arguments: a concatenated format string would print as a bit vector.
-    else $display("%s[tl_assert] %s%s", LogStyle, msg, LogReset);
+    else $display("[tl_assert] %s", msg);
   endfunction
 
   `define TLA(__lbl, __prop, __msg)                                          \

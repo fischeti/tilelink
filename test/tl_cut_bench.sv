@@ -7,7 +7,6 @@
 //     this check, plain wires would pass the test.
 `include "tilelink/typedef.svh"
 `include "tilelink/assign.svh"
-`include "log.svh"
 
 module tl_cut_bench #(
   parameter tl_pkg::tl_cfg_t Cfg     = tl_pkg::TlDefaultCfg,
@@ -67,11 +66,9 @@ module tl_cut_bench #(
 
   // One checker per side. Fatal(0) so the test can count violations.
   tl_assert #(
-    .Cfg     (Cfg),
-    .Level   (UH),
-    .Fatal   (1'b0),
-    .LogStyle(`TL_DIM),
-    .LogReset(`TL_RST)
+    .Cfg  (Cfg),
+    .Level(UH),
+    .Fatal(1'b0)
   ) i_chk_up (
     .clk_i   (clk_i),
     .rst_ni  (rst_ni),
@@ -79,11 +76,9 @@ module tl_cut_bench #(
     .tl_rsp_i(up_rsp)
   );
   tl_assert #(
-    .Cfg     (Cfg),
-    .Level   (UH),
-    .Fatal   (1'b0),
-    .LogStyle(`TL_DIM),
-    .LogReset(`TL_RST)
+    .Cfg  (Cfg),
+    .Level(UH),
+    .Fatal(1'b0)
   ) i_chk_dn (
     .clk_i   (clk_i),
     .rst_ni  (rst_ni),
@@ -144,11 +139,9 @@ module tl_cut_bench #(
   );
 
   tl_assert #(
-    .Cfg     (Cfg),
-    .Level   (UH),
-    .Fatal   (1'b0),
-    .LogStyle(`TL_DIM),
-    .LogReset(`TL_RST)
+    .Cfg  (Cfg),
+    .Level(UH),
+    .Fatal(1'b0)
   ) i_chk_mup (
     .clk_i   (clk_i),
     .rst_ni  (rst_ni),
@@ -156,11 +149,9 @@ module tl_cut_bench #(
     .tl_rsp_i(mup_rsp)
   );
   tl_assert #(
-    .Cfg     (Cfg),
-    .Level   (UH),
-    .Fatal   (1'b0),
-    .LogStyle(`TL_DIM),
-    .LogReset(`TL_RST)
+    .Cfg  (Cfg),
+    .Level(UH),
+    .Fatal(1'b0)
   ) i_chk_mem (
     .clk_i   (clk_i),
     .rst_ni  (rst_ni),
