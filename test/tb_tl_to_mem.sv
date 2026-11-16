@@ -130,7 +130,7 @@ module tb_tl_to_mem;
       n_in_flight <= f;
       if (f > max_in_flight) max_in_flight <= f;
       if (i_dut.credit_q == MaxOutstanding) n_at_limit <= n_at_limit + 1;
-      if (i_dut.desc_full) n_desc_full <= n_desc_full + 1;
+      if (!i_dut.desc_ready) n_desc_full <= n_desc_full + 1;
     end
   end
 

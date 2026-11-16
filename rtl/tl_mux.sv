@@ -61,23 +61,20 @@ module tl_mux #(
     // masked port never sees `a_ready`.
     assign a_req = a_busy ? (a_valid & (NumPorts'(1) << a_held)) : a_valid;
 
-    cc_rr_arb_tree #(
-      .NumIn    (NumPorts),
-      .data_t   (chan_a_t),
-      .AxiVldRdy(1'b0),
-      .LockIn   (1'b0) // a master may lower `a_valid` before the beat is accepted (§4.1)
+    // A port may lower its valid before the beat is taken (§4.1); the arbiter then chooses again.
+    chl_stream_arbiter #(
+      .data_t(chan_a_t),
+      .NumIn (NumPorts)
     ) i_a_arb (
-      .clk_i (clk_i),
-      .rst_ni(rst_ni),
-      .clr_i (1'b0),
-      .rr_i  ('0),
-      .req_i (a_req),
-      .gnt_o (a_gnt),
-      .data_i(a_in),
-      .req_o (a_out_valid),
-      .gnt_i (mst_rsp_i.a_ready),
-      .data_o(a_out),
-      .idx_o (a_idx)
+      .clk_i  (clk_i),
+      .rst_ni (rst_ni),
+      .valid_i(a_req),
+      .ready_o(a_gnt),
+      .data_i (a_in),
+      .valid_o(a_out_valid),
+      .ready_i(mst_rsp_i.a_ready),
+      .data_o (a_out),
+      .idx_o  (a_idx)
     );
 
     assign a_hs = a_out_valid && mst_rsp_i.a_ready;

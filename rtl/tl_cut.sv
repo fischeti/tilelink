@@ -2,7 +2,7 @@
 // ports and adds one cycle of latency per channel, at full throughput. `NumCuts = 0` is plain wires.
 // Beats pass through unchanged and in order.
 //
-// A and D are independent, so a stage is one spill register per channel. The `slv_` port faces the
+// A and D are independent, so a stage is one `chl_cut` per channel. The `slv_` port faces the
 // master, the `mst_` port faces the slave.
 
 `include "tilelink/typedef.svh"
@@ -45,12 +45,11 @@ module tl_cut #(
 
   for (genvar i = 0; i < NumCuts; i++) begin : gen_cut
     // A channel: towards the manager port.
-    cc_spill_register #(
+    chl_cut #(
       .data_t(chan_a_t)
     ) i_cut_a (
       .clk_i  (clk_i),
       .rst_ni (rst_ni),
-      .clr_i  (1'b0),
       .valid_i(a_valid[i]),
       .ready_o(a_ready[i]),
       .data_i (a[i]),
@@ -60,12 +59,11 @@ module tl_cut #(
     );
 
     // D channel: towards the subordinate port.
-    cc_spill_register #(
+    chl_cut #(
       .data_t(chan_d_t)
     ) i_cut_d (
       .clk_i  (clk_i),
       .rst_ni (rst_ni),
-      .clr_i  (1'b0),
       .valid_i(d_valid[i+1]),
       .ready_o(d_ready[i+1]),
       .data_i (d[i+1]),

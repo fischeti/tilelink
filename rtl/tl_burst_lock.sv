@@ -4,7 +4,7 @@
 // held in `sel_o` for the rest of it, so arbiters and routers can keep the burst on one port.
 // Single-beat messages never set `busy_o`.
 
-`include "common_cells/registers.svh"
+`include "chlotzli/registers.svh"
 
 module tl_burst_lock #(
   parameter tl_pkg::tl_cfg_t Cfg   = tl_pkg::TlDefaultCfg,
@@ -46,7 +46,7 @@ module tl_burst_lock #(
     end
   end
 
-  `FF(left_q, left_d, '0)
-  `FF(sel_q, sel_d, '0)
+  `CHL_FF(left_q, left_d, '0)
+  `CHL_FF(sel_q, sel_d, '0)
 
 endmodule

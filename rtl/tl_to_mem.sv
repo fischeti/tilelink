@@ -14,7 +14,7 @@
 // Responses come back in request order. A `corrupt` write beat is written as is.
 
 `include "tilelink/typedef.svh"
-`include "common_cells/registers.svh"
+`include "chlotzli/registers.svh"
 
 module tl_to_mem #(
   parameter  tl_pkg::tl_cfg_t Cfg            = tl_pkg::TlDefaultCfg,
@@ -69,45 +69,42 @@ module tl_to_mem #(
 
   // A buffered beat stays put until it is used, so the memory request is stable until granted.
   chan_a_t a;
-  logic    a_full, a_empty, a_pop;
+  logic    a_valid, a_pop;
 
-  cc_fifo #(
-    .FallThrough(1'b1),
-    .Depth      (2),
-    .data_t     (chan_a_t)
+  chl_fifo #(
+    .data_t(chan_a_t),
+    .Depth (2)
   ) i_a_fifo (
     .clk_i  (clk_i),
     .rst_ni (rst_ni),
-    .clr_i  (1'b0),
     .flush_i(1'b0),
-    .full_o (a_full),
-    .empty_o(a_empty),
-    .usage_o(),
+    .valid_i(slv_req_i.a_valid),
+    .ready_o(slv_rsp_o.a_ready),
     .data_i (slv_req_i.a),
-    .push_i (slv_req_i.a_valid && !a_full),
+    .valid_o(a_valid),
+    .ready_i(a_pop),
     .data_o (a),
-    .pop_i  (a_pop)
+    .count_o()
   );
 
   // Descriptors of the messages whose D response is not done yet.
   desc_t desc_in, desc;
-  logic  desc_full, desc_empty, desc_push, desc_pop;
+  logic  desc_ready, desc_valid, desc_push, desc_pop;
 
-  cc_fifo #(
-    .Depth (MaxOutstanding),
-    .data_t(desc_t)
+  chl_fifo #(
+    .data_t(desc_t),
+    .Depth (MaxOutstanding)
   ) i_desc_fifo (
     .clk_i  (clk_i),
     .rst_ni (rst_ni),
-    .clr_i  (1'b0),
     .flush_i(1'b0),
-    .full_o (desc_full),
-    .empty_o(desc_empty),
-    .usage_o(),
+    .valid_i(desc_push),
+    .ready_o(desc_ready),
     .data_i (desc_in),
-    .push_i (desc_push),
+    .valid_o(desc_valid),
+    .ready_i(desc_pop),
     .data_o (desc),
-    .pop_i  (desc_pop)
+    .count_o()
   );
 
   cnt_t    a_cnt_d, a_cnt_q;   // accesses (Get) or beats (others) of the message done so far
@@ -115,7 +112,7 @@ module tl_to_mem #(
   logic    a_go, a_step, a_mem, rsp_pop;
 
   // The first step of a message needs room for its descriptor.
-  assign a_go      = !a_empty && ((a_cnt_q != '0) || !desc_full);
+  assign a_go      = a_valid && ((a_cnt_q != '0) || desc_ready);
   assign a_mem     = (a.opcode == Get) || is_put(a.opcode);
   assign mem_req_o = a_go && a_mem && (credit_q < credit_t'(MaxOutstanding));
   assign a_step    = a_mem ? (mem_req_o && mem_gnt_i) : a_go;
@@ -145,36 +142,37 @@ module tl_to_mem #(
     if (rsp_pop) credit_d = credit_d - 1;
   end
 
-  `FF(a_cnt_q, a_cnt_d, '0)
-  `FF(credit_q, credit_d, '0)
-
-  assign slv_rsp_o.a_ready = !a_full;
+  `CHL_FF(a_cnt_q, a_cnt_d, '0)
+  `CHL_FF(credit_q, credit_d, '0)
 
   // ------------------------------------------------------------------------------------------------
   // D: one response per descriptor
   // ------------------------------------------------------------------------------------------------
 
-  // Memory responses, in request order. The credits keep it from overflowing.
-  data_t rsp_data;
-  logic  rsp_empty;
+  // Memory responses, in request order. The credits keep the FIFO from overflowing. A response
+  // that is used as it arrives, with the FIFO empty, bypasses it, so a Get gets one beat per cycle
+  // with only two credits.
+  data_t rsp_data, rsp_fifo_data;
+  logic  rsp_valid, rsp_fifo_valid;
 
-  cc_fifo #(
-    .FallThrough(1'b1),
-    .Depth      (MaxOutstanding),
-    .data_t     (data_t)
+  chl_fifo #(
+    .data_t(data_t),
+    .Depth (MaxOutstanding)
   ) i_rsp_fifo (
     .clk_i  (clk_i),
     .rst_ni (rst_ni),
-    .clr_i  (1'b0),
     .flush_i(1'b0),
-    .full_o (),
-    .empty_o(rsp_empty),
-    .usage_o(),
+    .valid_i(mem_rvalid_i && (rsp_fifo_valid || !rsp_pop)),
+    .ready_o(),
     .data_i (mem_rdata_i),
-    .push_i (mem_rvalid_i),
-    .data_o (rsp_data),
-    .pop_i  (rsp_pop)
+    .valid_o(rsp_fifo_valid),
+    .ready_i(rsp_fifo_valid && rsp_pop),
+    .data_o (rsp_fifo_data),
+    .count_o()
   );
+
+  assign rsp_valid = rsp_fifo_valid || mem_rvalid_i;
+  assign rsp_data  = rsp_fifo_valid ? rsp_fifo_data : mem_rdata_i;
 
   cnt_t      d_cnt_d, d_cnt_q; // D beats (Get, denied) or write responses (Put) done so far
   cnt_t      d_last;           // index of the last of them
@@ -197,14 +195,14 @@ module tl_to_mem #(
     slv_rsp_o.d.data    = (desc.op == Get) ? rsp_data : '0;
     slv_rsp_o.d_valid   = 1'b0;
     rsp_pop             = 1'b0;
-    if (!desc_empty) begin
+    if (desc_valid) begin
       if (desc.op == Get) begin
-        slv_rsp_o.d_valid = !rsp_empty;
+        slv_rsp_o.d_valid = rsp_valid;
         rsp_pop           = d_hs;
       end else if (is_put(desc.op)) begin
         // Earlier write responses are taken silently; the last one sends the AccessAck.
-        slv_rsp_o.d_valid = !rsp_empty && (d_cnt_q == d_last);
-        rsp_pop           = !rsp_empty && ((d_cnt_q != d_last) || d_hs);
+        slv_rsp_o.d_valid = rsp_valid && (d_cnt_q == d_last);
+        rsp_pop           = rsp_valid && ((d_cnt_q != d_last) || d_hs);
       end else begin
         slv_rsp_o.d_valid = 1'b1;
       end
@@ -224,6 +222,6 @@ module tl_to_mem #(
     end
   end
 
-  `FF(d_cnt_q, d_cnt_d, '0)
+  `CHL_FF(d_cnt_q, d_cnt_d, '0)
 
 endmodule

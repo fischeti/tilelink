@@ -9,14 +9,14 @@
 // no per-source state. A and D are independent; the demux adds no latency. Add `tl_cut` to cut paths.
 
 `include "tilelink/typedef.svh"
-`include "common_cells/assertions.svh"
+`include "chlotzli/assertions.svh"
 
 module tl_demux #(
   parameter  tl_pkg::tl_cfg_t Cfg      = tl_pkg::TlDefaultCfg,
   parameter  int unsigned     NumPorts = 2,
   localparam type             req_t    = `TL_REQ_T(Cfg),
   localparam type             rsp_t    = `TL_RSP_T(Cfg),
-  localparam type             select_t = logic [cc_pkg::idx_width(NumPorts)-1:0]
+  localparam type             select_t = logic [chl_pkg::idx_width(NumPorts)-1:0]
 ) (
   input  logic    clk_i,
   input  logic    rst_ni,
@@ -57,8 +57,10 @@ module tl_demux #(
     .sel_o     (a_held)
   );
 
-  `ASSERT(a_select_in_range, slv_req_i.a_valid |-> (a_sel < NumPorts), clk_i, !rst_ni,
-          "slv_a_select_i is not below NumPorts")
+`ifndef SYNTHESIS
+  `CHL_ASSERT(a_select_in_range, slv_req_i.a_valid |-> (a_sel < NumPorts),
+              "slv_a_select_i is not below NumPorts")
+`endif // SYNTHESIS
 
   // ------------------------------------------------------------------------------------------------
   // D: round-robin arbitration, locked during a burst
@@ -82,23 +84,20 @@ module tl_demux #(
   // port never sees `d_ready`.
   assign d_req = d_busy ? (d_valid & (NumPorts'(1) << d_held)) : d_valid;
 
-  cc_rr_arb_tree #(
-    .NumIn    (NumPorts),
-    .data_t   (chan_d_t),
-    .AxiVldRdy(1'b0),
-    .LockIn   (1'b0) // a slave may lower `d_valid` before the beat is accepted (§4.1)
+  // A port may lower its valid before the beat is taken (§4.1); the arbiter then chooses again.
+  chl_stream_arbiter #(
+    .data_t(chan_d_t),
+    .NumIn (NumPorts)
   ) i_d_arb (
-    .clk_i (clk_i),
-    .rst_ni(rst_ni),
-    .clr_i (1'b0),
-    .rr_i  ('0),
-    .req_i (d_req),
-    .gnt_o (d_gnt),
-    .data_i(d_in),
-    .req_o (d_out_valid),
-    .gnt_i (slv_req_i.d_ready),
-    .data_o(d_out),
-    .idx_o (d_idx)
+    .clk_i  (clk_i),
+    .rst_ni (rst_ni),
+    .valid_i(d_req),
+    .ready_o(d_gnt),
+    .data_i (d_in),
+    .valid_o(d_out_valid),
+    .ready_i(slv_req_i.d_ready),
+    .data_o (d_out),
+    .idx_o  (d_idx)
   );
 
   assign d_hs = d_out_valid && slv_req_i.d_ready;

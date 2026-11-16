@@ -47,37 +47,27 @@ module tb_tl_demux;
   `TL_ASSIGN_TO_REQ(up_req, up)
   `TL_ASSIGN_FROM_RESP(up, up_rsp)
 
-  typedef struct packed {
-    select_t  idx;
-    tl_addr_t start_addr;
-    tl_addr_t end_addr;
-  } rule_t;
+  // Memory `i` holds `[i * MemBytes, (i + 1) * MemBytes)`; rule `i` is memory `i`.
+  typedef tl_addr_t [NumMem-1:0] addrs_t;
+  function automatic addrs_t mem_addrs(input int unsigned offset);
+    for (int unsigned i = 0; i < NumMem; i++) mem_addrs[i] = tl_addr_t'(i * MemBytes + offset);
+  endfunction
 
-  rule_t [NumMem-1:0] addr_map;
-  for (genvar i = 0; i < NumMem; i++) begin : gen_map
-    assign addr_map[i] = '{
-        idx:        select_t'(i),
-        start_addr: tl_addr_t'(i * MemBytes),
-        end_addr:   tl_addr_t'((i + 1) * MemBytes)
-    };
-  end
-
+  logic [chl_pkg::idx_width(NumMem)-1:0] dec_idx;
+  logic    dec_hit;
   select_t dec_sel;
-  cc_addr_decode #(
-    .NoIndices(NumPorts),
-    .NoRules  (NumMem),
-    .addr_t   (tl_addr_t),
-    .idx_t    (select_t),
-    .rule_t   (rule_t)
+  chl_addr_decode #(
+    .AddrWidth(Cfg.AddrWidth),
+    .NumRules (NumMem),
+    .FirstAddr(mem_addrs(0)),
+    .LastAddr (mem_addrs(MemBytes - 1))
   ) i_dec (
-    .addr_i          (up_req.a.address),
-    .addr_map_i      (addr_map),
-    .idx_o           (dec_sel),
-    .dec_valid_o     (),
-    .dec_error_o     (),
-    .en_default_idx_i(1'b1),
-    .default_idx_i   (select_t'(NumMem))
+    .addr_i (up_req.a.address),
+    .hit_o  (dec_hit),
+    .match_o(),
+    .idx_o  (dec_idx)
   );
+  assign dec_sel = dec_hit ? select_t'(dec_idx) : select_t'(NumMem);
 
   // After the first beat of a burst, drive a random select. `tl_demux` must ignore it.
   int unsigned a_left; // A beats left in the upstream burst

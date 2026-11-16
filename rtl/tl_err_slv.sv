@@ -5,7 +5,7 @@
 // combinational path between A and D.
 
 `include "tilelink/typedef.svh"
-`include "common_cells/registers.svh"
+`include "chlotzli/registers.svh"
 
 module tl_err_slv #(
   parameter  tl_pkg::tl_cfg_t Cfg   = tl_pkg::TlDefaultCfg,
@@ -102,10 +102,10 @@ module tl_err_slv #(
     endcase
   end
 
-  `FF(state_q, state_d, StIdle)
-  `FF(cnt_q, cnt_d, '0)
-  `FF(op_q, op_d, Get)
-  `FF(size_q, size_d, '0)
-  `FF(src_q, src_d, '0)
+  `CHL_FF(state_q, state_d, StIdle)
+  `CHL_FF(cnt_q, cnt_d, '0)
+  `CHL_FF(op_q, op_d, Get)
+  `CHL_FF(size_q, size_d, '0)
+  `CHL_FF(src_q, src_d, '0)
 
 endmodule

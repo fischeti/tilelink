@@ -144,7 +144,7 @@ reports them through `tl_tb_pkg::tl_testcase`. A timeout is a failure. To let er
 | `tb_tl_xbar` | `tl_xbar` 3x3 with 0 and 1 cuts per link: data correct, every master reaches every memory, unmapped requests denied or sent to the default port, latency `NumCuts` |
 | `tb_tl_to_mem` | `tl_to_mem` on `mem_model`: data correct for all opcodes, atomics denied, credit and descriptor limits reached, one beat per cycle with an ideal memory |
 
-These were checked by breaking the DUT or the VIP. `tb_tl_cut`: bypassing the spill registers fails the latency
+These were checked by breaking the DUT or the VIP. `tb_tl_cut`: bypassing the cuts fails the latency
 check, and flipping a data bit fails the scoreboard. `tb_tl_err_slv`: clearing `denied` or `corrupt`,
 or sending the wrong number of A or D beats, fails a check or times out. `tb_tl_scoreboard`: matching
 responses to the oldest request instead of by source fails every seed. `tb_tl_demux`: dropping the A

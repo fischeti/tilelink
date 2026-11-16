@@ -36,11 +36,20 @@ module tl_xbar_bench #(
   `TL_TYPEDEF_ALL(mst, MstCfg)
 
   typedef logic [1:0] mst_idx_t;
-  typedef struct packed {
-    mst_idx_t idx;
-    tl_addr_t start_addr;
-    tl_addr_t end_addr;
-  } rule_t;
+
+  // Rule `m * NumMst + j`: memory `j` in the window of master `m`.
+  typedef tl_addr_t [NumRules-1:0] addrs_t;
+  typedef mst_idx_t [NumRules-1:0] ports_t;
+  function automatic addrs_t rule_addrs(input int unsigned offset);
+    for (int unsigned m = 0; m < NumSlv; m++) begin
+      for (int unsigned j = 0; j < NumMst; j++) begin
+        rule_addrs[m*NumMst+j] = tl_addr_t'(m * Win + j * MemBytes + offset);
+      end
+    end
+  endfunction
+  function automatic ports_t rule_ports();
+    for (int unsigned r = 0; r < NumRules; r++) rule_ports[r] = mst_idx_t'(r % NumMst);
+  endfunction
 
   int unsigned cyc;
   always_ff @(posedge clk_i) cyc <= cyc + 1;
@@ -53,29 +62,23 @@ module tl_xbar_bench #(
   tl_rsp_t [NumSlv-1:0]  up_rsp;
   mst_req_t [NumMst-1:0] dn_req;
   mst_rsp_t [NumMst-1:0] dn_rsp;
-  rule_t [NumRules-1:0]  addr_map;
   logic [NumSlv-1:0]     en_default;
   mst_idx_t [NumSlv-1:0] default_port;
 
-  for (genvar m = 0; m < NumSlv; m++) begin : gen_map
-    for (genvar j = 0; j < NumMst; j++) begin : gen_rule
-      assign addr_map[m*NumMst+j] = '{
-          idx:        mst_idx_t'(j),
-          start_addr: tl_addr_t'(m * Win + j * MemBytes),
-          end_addr:   tl_addr_t'(m * Win + (j + 1) * MemBytes)
-      };
-    end
+  for (genvar m = 0; m < NumSlv; m++) begin : gen_default
     assign en_default[m]   = (m == DefaultSlv);
     assign default_port[m] = '0;
   end
 
   tl_xbar #(
-    .Cfg        (Cfg),
-    .NumSlvPorts(NumSlv),
-    .NumMstPorts(NumMst),
-    .NumRules   (NumRules),
-    .NumCuts    (NumCuts),
-    .rule_t     (rule_t)
+    .Cfg          (Cfg),
+    .NumSlvPorts  (NumSlv),
+    .NumMstPorts  (NumMst),
+    .NumRules     (NumRules),
+    .NumCuts      (NumCuts),
+    .RuleFirstAddr(rule_addrs(0)),
+    .RuleLastAddr (rule_addrs(MemBytes - 1)),
+    .RuleMstPort  (rule_ports())
   ) i_dut (
     .clk_i                (clk_i),
     .rst_ni               (rst_ni),
@@ -83,7 +86,6 @@ module tl_xbar_bench #(
     .slv_rsps_o           (up_rsp),
     .mst_reqs_o           (dn_req),
     .mst_rsps_i           (dn_rsp),
-    .addr_map_i           (addr_map),
     .en_default_mst_port_i(en_default),
     .default_mst_port_i   (default_port)
   );
