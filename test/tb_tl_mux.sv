@@ -162,7 +162,7 @@ module tb_tl_mux;
 
   // Beats on both sides, and cycles where several ports want A.
   int unsigned up_a_beats, up_d_beats, dn_a_beats, dn_d_beats, n_a_contend;
-  always_ff @(posedge clk) begin
+  initial forever @(posedge clk) begin
     if (rst_n) begin
       automatic int unsigned n_a = 0, n_d = 0, n_req = 0;
       for (int unsigned i = 0; i < NumPorts; i++) begin

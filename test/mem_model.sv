@@ -42,7 +42,7 @@ module mem_model #(
 
   assign gnt_o = ideal_i || gnt_q;
 
-  always_ff @(posedge clk_i or negedge rst_ni) begin
+  initial forever @(posedge clk_i or negedge rst_ni) begin
     if (!rst_ni) begin
       rsp_q.delete();
       cyc      <= 0;

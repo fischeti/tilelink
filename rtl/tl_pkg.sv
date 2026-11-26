@@ -97,7 +97,7 @@ package tl_pkg;
   /// Number of beats of a message on a `bus_bytes`-wide bus. Messages without data are one beat.
   /// Synthesizable when `bus_bytes` is a constant power of two.
   function automatic int unsigned tl_num_beats(
-    input logic has_data,
+    input logic        has_data,
     input int unsigned size, // log2(bytes)
     input int unsigned bus_bytes
   );

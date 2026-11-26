@@ -28,7 +28,7 @@ module tl_cut_bench #(
 
   // Cycle counter for the latency check.
   int unsigned cyc;
-  always_ff @(posedge clk_i) cyc <= cyc + 1;
+  initial forever @(posedge clk_i) cyc <= cyc + 1;
 
   // ------------------------------------------------------------------------------------------------
   // Random test: master -> cut -> slave
@@ -88,7 +88,7 @@ module tl_cut_bench #(
 
   // Accepted beats per side. Must match.
   int unsigned up_a_beats, dn_a_beats, up_d_beats, dn_d_beats;
-  always_ff @(posedge clk_i) begin
+  initial forever @(posedge clk_i) begin
     if (rst_ni) begin
       if (up_req.a_valid && up_rsp.a_ready) up_a_beats <= up_a_beats + 1;
       if (dn_req.a_valid && dn_rsp.a_ready) dn_a_beats <= dn_a_beats + 1;
@@ -161,7 +161,7 @@ module tl_cut_bench #(
 
   // Cycle of the last accepted beat on each side.
   int unsigned mup_a_cyc, mem_a_cyc, mem_d_cyc, mup_d_cyc;
-  always_ff @(posedge clk_i) begin
+  initial forever @(posedge clk_i) begin
     if (rst_ni) begin
       if (mup_req.a_valid && mup_rsp.a_ready) mup_a_cyc <= cyc;
       if (mem_req.a_valid && mem_rsp.a_ready) mem_a_cyc <= cyc;

@@ -41,7 +41,7 @@ module tl_assert #(
     n   = 1 << size;
     off = addr % ByteW;
     m   = '0;
-    for (int unsigned b = 0; b < ByteW; b++) if (b >= off && b < off + n) m[b] = 1'b1;
+    for (int unsigned b = 0; b < ByteW; b++) if ((b >= off) && (b < off + n)) m[b] = 1'b1;
     return m;
   endfunction
 
@@ -107,20 +107,20 @@ module tl_assert #(
 
   // Later burst beats must match the first beat's control fields.
   a_burst_const: assert property (@(posedge clk_i) disable iff (!rst_ni)
-    ((a_left_q != 0) && a_valid) |-> (tl_req_i.a.opcode  == a_fbeat_q.opcode &&
-                                 tl_req_i.a.param   == a_fbeat_q.param  &&
-                                 tl_req_i.a.size    == a_fbeat_q.size   &&
-                                 tl_req_i.a.source  == a_fbeat_q.source &&
-                                 tl_req_i.a.address == a_fbeat_q.address))
+    ((a_left_q != 0) && a_valid) |-> ((tl_req_i.a.opcode  == a_fbeat_q.opcode) &&
+                                 (tl_req_i.a.param   == a_fbeat_q.param)  &&
+                                 (tl_req_i.a.size    == a_fbeat_q.size)   &&
+                                 (tl_req_i.a.source  == a_fbeat_q.source) &&
+                                 (tl_req_i.a.address == a_fbeat_q.address)))
     else violation("A burst control signals changed before the burst completed");
 
   d_burst_const: assert property (@(posedge clk_i) disable iff (!rst_ni)
-    ((d_left_q != 0) && d_valid) |-> (tl_rsp_i.d.opcode == d_fbeat_q.opcode &&
-                                 tl_rsp_i.d.param  == d_fbeat_q.param  &&
-                                 tl_rsp_i.d.size   == d_fbeat_q.size   &&
-                                 tl_rsp_i.d.source == d_fbeat_q.source &&
-                                 tl_rsp_i.d.sink   == d_fbeat_q.sink   &&
-                                 tl_rsp_i.d.denied == d_fbeat_q.denied))
+    ((d_left_q != 0) && d_valid) |-> ((tl_rsp_i.d.opcode == d_fbeat_q.opcode) &&
+                                 (tl_rsp_i.d.param  == d_fbeat_q.param)  &&
+                                 (tl_rsp_i.d.size   == d_fbeat_q.size)   &&
+                                 (tl_rsp_i.d.source == d_fbeat_q.source) &&
+                                 (tl_rsp_i.d.sink   == d_fbeat_q.sink)   &&
+                                 (tl_rsp_i.d.denied == d_fbeat_q.denied)))
     else violation("D burst control signals changed before the burst completed");
 
   // Outstanding requests, one per source. A source is busy from request acceptance until its response
@@ -140,7 +140,7 @@ module tl_assert #(
     else violation($sformatf("§4.2: D response for source %0d presented before its request",
                              tl_rsp_i.d.source));
 
-  always_ff @(posedge clk_i or negedge rst_ni) begin
+  initial forever @(posedge clk_i or negedge rst_ni) begin
     if (!rst_ni) begin
       for (int unsigned i = 0; i < NumSrc; i++) track_q[i] <= '0;
       a_left_q <= 0;
@@ -154,7 +154,7 @@ module tl_assert #(
                                                              int'(tl_rsp_i.d.size), ByteW);
       automatic bit a_new = a_hs && (a_left_q == 0); // first A beat
       automatic bit d_new = d_hs && (d_left_q == 0); // first D beat
-      automatic bit d_done = d_hs && ((d_new && d_nb == 1) || (d_left_q == 1));
+      automatic bit d_done = d_hs && ((d_new && (d_nb == 1)) || (d_left_q == 1));
       automatic logic [Cfg.MstWidth-1:0] d_done_src = (d_left_q != 0) ? d_fbeat_q.source : d_src;
 
       // A channel: count burst beats; on a first beat, check the source is free.

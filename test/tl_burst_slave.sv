@@ -42,7 +42,7 @@ module tl_burst_slave #(
     end
   end
 
-  always_ff @(posedge clk_i or negedge rst_ni) begin
+  initial forever @(posedge clk_i or negedge rst_ni) begin
     if (!rst_ni) begin
       st_q        <= S_REQ;
       a_pending_q <= 0;

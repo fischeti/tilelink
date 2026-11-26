@@ -51,8 +51,8 @@ package tl_test_pkg;
   /// are sampled `TT` after it.
   class tl_driver #(
     parameter tl_cfg_t Cfg = TlDefaultCfg,
-    parameter time TA = 0ns,
-    parameter time TT = 0ns
+    parameter time     TA  = 0ns,
+    parameter time     TT  = 0ns
   );
     typedef tl_a_beat #(.Cfg(Cfg)) a_beat_t;
     typedef tl_d_beat #(.Cfg(Cfg)) d_beat_t;
@@ -110,7 +110,7 @@ package tl_test_pkg;
       tl.a_corrupt <= #TA b.corrupt;
       tl.a_valid   <= #TA 1'b1;
       cycle_start();
-      while (tl.a_ready != 1'b1) begin
+      while (!tl.a_ready) begin
         cycle_end();
         cycle_start();
       end
@@ -130,7 +130,7 @@ package tl_test_pkg;
     task recv_a(output a_beat_t b);
       tl.a_ready <= #TA 1'b1;
       cycle_start();
-      while (tl.a_valid != 1'b1) begin
+      while (!tl.a_valid) begin
         cycle_end();
         cycle_start();
       end
@@ -159,7 +159,7 @@ package tl_test_pkg;
       tl.d_corrupt <= #TA b.corrupt;
       tl.d_valid   <= #TA 1'b1;
       cycle_start();
-      while (tl.d_ready != 1'b1) begin
+      while (!tl.d_ready) begin
         cycle_end();
         cycle_start();
       end
@@ -179,7 +179,7 @@ package tl_test_pkg;
     task recv_d(output d_beat_t b);
       tl.d_ready <= #TA 1'b1;
       cycle_start();
-      while (tl.d_valid != 1'b1) begin
+      while (!tl.d_valid) begin
         cycle_end();
         cycle_start();
       end
@@ -242,22 +242,22 @@ package tl_test_pkg;
   /// Sends legal random requests and receives their responses, in any order. Each request takes a
   /// free source ID; the number of IDs limits how many are in flight.
   class tl_rand_master #(
-    parameter tl_cfg_t Cfg = TlDefaultCfg,
-    parameter tl_level_e Level = UH,
-    parameter time TA = 0ns,
-    parameter time TT = 0ns,
-    parameter int unsigned MaxBurstBeats = 4,
-    parameter int unsigned CorruptPct = 0, // % of data beats with `corrupt` set
-    parameter bit MemOpsOnly = 0, // only Get / PutFullData / PutPartialData
+    parameter tl_cfg_t     Cfg            = TlDefaultCfg,
+    parameter tl_level_e   Level          = UH,
+    parameter time         TA             = 0ns,
+    parameter time         TT             = 0ns,
+    parameter int unsigned MaxBurstBeats  = 4,
+    parameter int unsigned CorruptPct     = 0, // % of data beats with `corrupt` set
+    parameter bit          MemOpsOnly     = 0, // only Get / PutFullData / PutPartialData
     parameter int unsigned AddrSpaceBytes = 0, // keep addresses below N (power of two); 0 = no limit.
                                                // A small range makes reads hit earlier writes.
-    parameter longint unsigned AddrBase = 0, // with AddrSpaceBytes: addresses in [base, base + N),
-                                             // base a multiple of N
-    parameter int unsigned MaxOutstanding = 1, // max requests in flight, at most 2**MstWidth
+    parameter longint unsigned AddrBase       = 0, // with AddrSpaceBytes: addresses in [base, base + N),
+                                                   // base a multiple of N
+    parameter int unsigned     MaxOutstanding = 1, // max requests in flight, at most 2**MstWidth
     // No two requests in flight touch the same bytes. Responses from different sources are not
     // ordered, so a scoreboard can only predict reads that no in-flight write overlaps.
-    parameter bit NoAddrOverlap = 0,
-    parameter int unsigned MaxDStall = 0 // max random cycles with `d_ready` low before each D beat
+    parameter bit          NoAddrOverlap = 0,
+    parameter int unsigned MaxDStall     = 0 // max random cycles with `d_ready` low before each D beat
   );
     `TL_TYPEDEF_FIELDS_ANON_T(Cfg)
 
@@ -311,7 +311,7 @@ package tl_test_pkg;
       mask_t       m = '0;
       int unsigned n = 1 << size;
       int unsigned off = addr % Cfg.DataWidth;
-      for (int unsigned b = 0; b < Cfg.DataWidth; b++) if (b >= off && b < off + n) m[b] = 1'b1;
+      for (int unsigned b = 0; b < Cfg.DataWidth; b++) if ((b >= off) && (b < off + n)) m[b] = 1'b1;
       return m;
     endfunction
 
@@ -440,13 +440,13 @@ package tl_test_pkg;
   /// Accepts requests and sends legal responses, in order or (with `OutOfOrder`) in random order.
   /// Holds up to `MaxOutstanding` unanswered requests.
   class tl_rand_slave #(
-    parameter tl_cfg_t Cfg = TlDefaultCfg,
-    parameter time TA = 0ns,
-    parameter time TT = 0ns,
-    parameter int unsigned DeniedPct = 10, // % of responses with `denied` set
-    parameter int unsigned MaxStall = 3, // max random stall, in cycles
-    parameter int unsigned MaxOutstanding = 1, // max unanswered requests
-    parameter bit OutOfOrder = 0 // answer requests in random order
+    parameter tl_cfg_t     Cfg            = TlDefaultCfg,
+    parameter time         TA             = 0ns,
+    parameter time         TT             = 0ns,
+    parameter int unsigned DeniedPct      = 10, // % of responses with `denied` set
+    parameter int unsigned MaxStall       = 3,  // max random stall, in cycles
+    parameter int unsigned MaxOutstanding = 1,  // max unanswered requests
+    parameter bit          OutOfOrder     = 0   // answer requests in random order
   );
 
     typedef tl_a_beat #(.Cfg(Cfg)) a_beat_t;
@@ -530,8 +530,8 @@ package tl_test_pkg;
   /// background and returns.
   class tl_monitor #(
     parameter tl_cfg_t Cfg = TlDefaultCfg,
-    parameter time TA = 0ns,
-    parameter time TT = 0ns
+    parameter time     TA  = 0ns,
+    parameter time     TT  = 0ns
   );
     typedef tl_a_beat #(.Cfg(Cfg)) a_beat_t;
     typedef tl_d_beat #(.Cfg(Cfg)) d_beat_t;
@@ -543,8 +543,8 @@ package tl_test_pkg;
 
     function new(
       virtual tl_if #(.Cfg(Cfg)) tl,
-      mailbox #(a_beat_t) a_mbx,
-      mailbox #(d_beat_t) d_mbx
+      mailbox #(a_beat_t)        a_mbx,
+      mailbox #(d_beat_t)        d_mbx
     );
       drv        = new(tl);
       this.a_mbx = a_mbx;
@@ -630,16 +630,16 @@ package tl_test_pkg;
       mask_t       m = '0;
       int unsigned n = 1 << size;
       int unsigned off = addr % ByteW;
-      for (int unsigned b = 0; b < ByteW; b++) if (b >= off && b < off + n) m[b] = 1'b1;
+      for (int unsigned b = 0; b < ByteW; b++) if ((b >= off) && (b < off + n)) m[b] = 1'b1;
       return m;
     endfunction
 
     /// Apply one Put beat to memory. Other opcodes do nothing.
     function automatic void apply_write_beat(
-      input a_opcode_e op,
-      input addr_t base,
+      input a_opcode_e   op,
+      input addr_t       base,
       input int unsigned idx,
-      input a_beat_t b
+      input a_beat_t     b
     );
       if ((op == PutFullData) || (op == PutPartialData)) for (
           int unsigned l = 0;
@@ -650,12 +650,12 @@ package tl_test_pkg;
 
     /// Check one D beat against the expected response.
     function automatic void check_d_beat(
-      input a_beat_t a0,
-      input addr_t base,
+      input a_beat_t     a0,
+      input addr_t       base,
       input int unsigned idx,
-      input d_beat_t d,
-      input d_opcode_e dop,
-      input bit deny
+      input d_beat_t     d,
+      input d_opcode_e   dop,
+      input bit          deny
     );
       n_beats++;
       if (d.opcode !== dop) error($sformatf("src %0d: D opcode %0d != expected %0d", a0.source,

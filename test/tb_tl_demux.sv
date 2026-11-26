@@ -72,7 +72,7 @@ module tb_tl_demux;
   // After the first beat of a burst, drive a random select. `tl_demux` must ignore it.
   int unsigned a_left; // A beats left in the upstream burst
   select_t     a_sel_q, junk_sel, sel;
-  always_ff @(posedge clk) begin
+  initial forever @(posedge clk) begin
     junk_sel <= select_t'($urandom);
     if (rst_n && up_req.a_valid && up_rsp.a_ready) begin
       if (a_left == 0) begin
@@ -166,7 +166,7 @@ module tb_tl_demux;
     assign dn_viol[i] = i_chk.n_violations;
 
     int unsigned left; // A beats left in this port's burst
-    always_ff @(posedge clk) begin
+    initial forever @(posedge clk) begin
       if (rst_n && dn_req[i].a_valid && dn_rsp[i].a_ready) begin
         dn_a_beats[i] <= dn_a_beats[i] + 1;
         if (left == 0) begin
@@ -187,7 +187,7 @@ module tb_tl_demux;
 
   // Upstream beats, junk selects during bursts, and cycles with D contention.
   int unsigned up_a_beats, up_d_beats, n_junk, n_d_contend;
-  always_ff @(posedge clk) begin
+  initial forever @(posedge clk) begin
     if (rst_n) begin
       if (up_req.a_valid && up_rsp.a_ready) up_a_beats <= up_a_beats + 1;
       if (up_rsp.d_valid && up_req.d_ready) up_d_beats <= up_d_beats + 1;

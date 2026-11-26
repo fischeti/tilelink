@@ -61,7 +61,7 @@ module tb_tl_assert;
     n   = 1 << size;
     off = addr % Cfg.DataWidth;
     m   = '0;
-    for (int unsigned b = 0; b < Cfg.DataWidth; b++) if (b >= off && b < off + n) m[b] = 1'b1;
+    for (int unsigned b = 0; b < Cfg.DataWidth; b++) if ((b >= off) && (b < off + n)) m[b] = 1'b1;
     return m;
   endfunction
 
@@ -159,6 +159,7 @@ module tb_tl_assert;
 
     // ---- source reused in the cycle its response arrives ----
     phase_reset();
+    @(negedge clk); // drive away from the sampling edge
     use_direct         = 1'b1;
     req_direct         = '0;
     rsp_direct         = '0;
@@ -167,7 +168,7 @@ module tb_tl_assert;
     req_direct.a       = mk_get(32'h0000_0200, 3'd2, 2'd1);
     req_direct.a_valid = 1'b1;
     rsp_direct.a_ready = 1'b1;
-    @(posedge clk);
+    @(negedge clk);
 
     req_direct.a        = mk_get(32'h0000_0204, 3'd2, 2'd1);
     req_direct.a_valid  = 1'b1;
@@ -177,11 +178,12 @@ module tb_tl_assert;
     rsp_direct.d.opcode = AccessAckData;
     rsp_direct.d.size   = 3'd2;
     rsp_direct.d.source = 2'd1;
-    @(posedge clk);
+    @(negedge clk);
     tc.check(fired(), "source reused while outstanding -> src_unique fires");
 
     // ---- response without request, never accepted (d_ready low) ----
     phase_reset();
+    @(negedge clk);
     use_direct          = 1'b1;
     req_direct          = '0;
     rsp_direct          = '0;

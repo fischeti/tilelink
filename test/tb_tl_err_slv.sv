@@ -59,7 +59,7 @@ module tb_tl_err_slv;
 
   // Accepted beats, and D beats that break the error-slave rules.
   int unsigned a_beats, d_beats, d_data_beats, n_not_denied, n_not_corrupt, n_nonzero;
-  always_ff @(posedge clk) begin
+  initial forever @(posedge clk) begin
     if (rst_n) begin
       if (req.a_valid && rsp.a_ready) a_beats <= a_beats + 1;
       if (rsp.d_valid && req.d_ready) begin
@@ -84,7 +84,7 @@ module tb_tl_err_slv;
 
   /// Send one request and check the beat counts on both channels.
   task automatic directed(
-    input a_opcode_e op,
+    input a_opcode_e   op,
     input int unsigned size,
     input int unsigned exp_a,
     input int unsigned exp_d

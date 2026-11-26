@@ -28,7 +28,7 @@ module tb_tl_to_mem;
   end
 
   int unsigned cyc;
-  always_ff @(posedge clk) cyc <= cyc + 1;
+  initial forever @(posedge clk) cyc <= cyc + 1;
 
   // ------------------------------------------------------------------------------------------------
   // DUT and memory
@@ -107,7 +107,7 @@ module tb_tl_to_mem;
   int unsigned n_at_limit;                 // cycles with all credits used
   int unsigned n_desc_full;                // cycles with the descriptor FIFO full
   int unsigned a_left;
-  always_ff @(posedge clk) begin
+  initial forever @(posedge clk) begin
     if (rst_n) begin
       automatic int unsigned f = n_in_flight;
       if (req.a_valid && rsp.a_ready) begin
@@ -135,7 +135,7 @@ module tb_tl_to_mem;
   // Throughput probe: first and last handshake on each channel.
   bit          probe;
   int unsigned a_first, a_last, d_first, d_last, n_a_probe, n_d_probe;
-  always_ff @(posedge clk) begin
+  initial forever @(posedge clk) begin
     if (!probe) begin
       n_a_probe <= 0;
       n_d_probe <= 0;

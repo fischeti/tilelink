@@ -93,7 +93,7 @@ module tl_sim_mem #(
 
   // State updates are non-blocking, from the automatic copies below. The queue and the memory
   // change in place.
-  always_ff @(posedge clk_i or negedge rst_ni) begin
+  initial forever @(posedge clk_i or negedge rst_ni) begin
     if (!rst_ni) begin
       held_q.delete();
       a_cnt     <= 0;

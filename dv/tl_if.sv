@@ -38,8 +38,8 @@ interface tl_if #(
     a_data,
     a_corrupt,
     a_valid,
-    input a_ready,
-    input d_opcode,
+    input  a_ready,
+    input  d_opcode,
     d_param,
     d_size,
     d_source,
@@ -52,7 +52,7 @@ interface tl_if #(
   );
 
   modport Slave (
-    input a_opcode,
+    input  a_opcode,
     a_param,
     a_size,
     a_source,
@@ -71,7 +71,7 @@ interface tl_if #(
     d_data,
     d_corrupt,
     d_valid,
-    input d_ready
+    input  d_ready
   );
 
   modport Monitor (

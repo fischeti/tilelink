@@ -51,7 +51,7 @@ module tl_xbar_bench #(
   endfunction
 
   int unsigned cyc;
-  always_ff @(posedge clk_i) cyc <= cyc + 1;
+  initial forever @(posedge clk_i) cyc <= cyc + 1;
 
   // ------------------------------------------------------------------------------------------------
   // DUT and slaves
@@ -120,7 +120,7 @@ module tl_xbar_bench #(
 
     // The upper source bits name the master.
     int unsigned left;
-    always_ff @(posedge clk_i) begin
+    initial forever @(posedge clk_i) begin
       if (rst_ni && dn_req[j].a_valid && dn_rsp[j].a_ready) begin
         if (left == 0) begin
           automatic int unsigned m = int'(dn_req[j].a.source[MstCfg.MstWidth-1 -: 2]);
@@ -168,7 +168,7 @@ module tl_xbar_bench #(
   bit          probe, lat_done;
   bit          up_a_seen, dn_a_seen, dn_d_seen, up_d_seen;
   int unsigned up_a_cyc, dn_a_cyc, dn_d_cyc, up_d_cyc;
-  always_ff @(posedge clk_i) begin
+  initial forever @(posedge clk_i) begin
     if (!probe) begin
       up_a_seen <= 1'b0;
       dn_a_seen <= 1'b0;
@@ -220,7 +220,7 @@ module tl_xbar_bench #(
     );
     assign up_viol[i] = i_chk.n_violations;
 
-    always_ff @(posedge clk_i) begin
+    initial forever @(posedge clk_i) begin
       if (rst_ni && rsp.d_valid && req.d_ready && rsp.d.denied) up_denied[i] <= up_denied[i] + 1;
     end
 
