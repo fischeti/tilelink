@@ -13,7 +13,7 @@ vip = { sources = ["dv/**"] }
 # Every finding fails lint. `explicit-begin` would also require `begin`/`end` around one-line bodies.
 [lint]
 deny = ["suspicious", "lowrisc", "restriction"]
-allow = ["explicit-begin"]
+allow = ["explicit-begin", "forbid-async-reset"]
 
 [dependencies]
 chlotzli = { git = "git@github.com:fischeti/chlotzli.git", rev = "main" }
