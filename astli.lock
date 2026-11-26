@@ -4,5 +4,5 @@ version = 1
 [[package]]
 name = "chlotzli"
 source = "git@github.com:fischeti/chlotzli.git"
-commit = "74c139f44683013ef4458271e3b88413531a8c7d"
+commit = "e42336158f732816013f007dfb25eb9f358e6292"
 revs = ["main"]
