@@ -6,28 +6,16 @@ default:
 fmt:
     astli fmt
 
-# Check formatting, lint and design, every test's points included. `astli check` takes one point
-# at a time: with several points of one test, it reports each assignment as driven twice
-# (fischeti/astli#491).
+# Check formatting, lint and design, every test's points included.
 lint:
-    #!/usr/bin/env bash
-    set -euo pipefail
     astli fmt --check
     astli lint --tests
-    astli test --list | while read -r point; do astli check -q --top "$point"; done
+    astli check -q --tests
 
 # Build and run every test point, or those whose name holds `filter`: `just test xbar`. `args` go
-# to `astli test`, as in `just test xbar --seeds 8`. One `astli test` per point: checking several
-# points of one test together reports each assignment as driven twice, which stops every build
-# (fischeti/astli#491).
+# to `astli test`, as in `just test xbar --seeds 8`.
 test filter="" *args:
-    #!/usr/bin/env bash
-    set -uo pipefail
-    rc=0
-    while read -r point; do
-      astli test --exact "$point" {{args}} -- +verilator+quiet || rc=1
-    done < <(astli test -q --list {{filter}})
-    exit $rc
+    astli test {{filter}} {{args}} -- +verilator+quiet
 
 # Remove build output.
 clean:

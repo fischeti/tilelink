@@ -105,6 +105,8 @@ rtl/               tl_pkg.sv, tl_cut.sv, tl_err_slv.sv, tl_demux.sv, tl_mux.sv, 
 dv/                reusable VIP (feature `vip`)
 test/              this repo's testbenches (`dev`, not exported)
   tl_tb_pkg.sv     tl_testcase: records checks, sets the exit code
+  tl_bfm.sv        simple master for tb_tl_assert
+  tl_burst_slave.sv  simple slave for tb_tl_assert, one request at a time
   tl_cut_bench.sv  tb_tl_cut's checks for one cut depth
   tl_xbar_bench.sv tb_tl_xbar's checks for one cut depth
   mem_model.sv     SRAM-style memory with random grants and latencies, for tb_tl_to_mem
@@ -128,18 +130,12 @@ Every `tb_*` module is marked `(* astli_test *)`, so `astli test` finds it witho
 reaches `$urandom` through `+verilator+seed`, so the testbenches set no seed of their own. A failure
 prints the command that repeats it.
 
-`just test` runs one `astli test` per point: checking two points of one test together reports
-every assignment in them as driven twice, which stops all builds (fischeti/astli#491). `just lint`
-checks one point at a time for the same reason.
-
 Builds go to `.astli/build/`.
 
 Each testbench runs all its phases, including the ones that inject errors, in one simulation and
 reports them through `tl_tb_pkg::tl_testcase`. A timeout is a failure. To let error phases run,
 `tl_assert` has `Fatal = 0` (log and count instead of stopping), and `tl_sim_mem` has `inject_i`
 (corrupt one read response).
-
-`just flist` writes `.slang/tilelink.f` for slang-server.
 
 ## Testbenches
 
