@@ -4,6 +4,7 @@ sources = ["rtl", "include", "dv", "test"]
 include-dirs = ["include"]
 dev = ["test/**"]
 default-top = "tb_tl_cut"
+dev-features = ["vip"]
 
 # Verification IP for downstream testbenches: `features = ["vip"]`.
 [features]
