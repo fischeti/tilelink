@@ -1,7 +1,0 @@
-{
-  "index": [
-    { "dirs": ["rtl", "include", "dv", "test"] }
-  ],
-  "build": ".slang/tilelink.f",
-  "buildRelativePaths": false
-}

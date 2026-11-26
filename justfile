@@ -29,10 +29,6 @@ test filter="" *args:
     done < <(astli test -q --list {{filter}})
     exit $rc
 
-# Write the file list for slang-server.
-flist:
-    astli files -q > .slang/tilelink.f
-
 # Remove build output.
 clean:
     astli clean
