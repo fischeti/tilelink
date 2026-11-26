@@ -15,6 +15,7 @@ Verification status lives in [verification.md](verification.md).
 | `tl_mux` | `NumPorts` to one, port index in the upper source bits |
 | `tl_xbar` | Address-decoded crossbar from demuxes, error slaves, cuts and muxes |
 | `tl_to_mem` | TL-UH to an SRAM-style interface (`req/gnt`, `rvalid/rdata`); atomics denied |
+| `tl_source_remap` | Maps a wide source onto `NumIds` IDs from a table; at most `NumIds` in flight |
 
 ## Planned
 
@@ -29,7 +30,6 @@ Verification status lives in [verification.md](verification.md).
 
 - **`tl_fifo`**: FIFO of depth N per channel; `tl_cut` is depth 1.
 - **`tl_cdc`**: clock-domain crossing, one gray-code FIFO per channel.
-- **`tl_source_shrink`**: maps a wide source onto fewer IDs, e.g. after `tl_mux` or `tl_xbar`.
 - **`tl_fragmenter`**: splits bursts larger than a slave's maximum size and merges the responses.
   Also connects TL-UH masters to TL-UL slaves.
 - **`tl_width_conv`**: up- and downsizer between data widths.

@@ -86,6 +86,13 @@ package tl_pkg;
     return c;
   endfunction
 
+  /// Config of the manager port of a `tl_source_remap` with `num_ids` IDs.
+  function automatic tl_cfg_t tl_source_remap_cfg(input tl_cfg_t cfg, input int unsigned num_ids);
+    tl_cfg_t c = cfg;
+    c.MstWidth = (num_ids > 1) ? $clog2(num_ids) : 1;
+    return c;
+  endfunction
+
   /// Width of a counter that holds the beats of the largest burst (`2**(2**SizeWidth - 1)` bytes)
   /// minus one.
   function automatic int unsigned tl_beat_cnt_width(input tl_cfg_t cfg);
