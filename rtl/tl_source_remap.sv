@@ -11,6 +11,7 @@
 // pass through.
 
 `include "tilelink/typedef.svh"
+`include "tilelink/assign.svh"
 `include "chlotzli/registers.svh"
 
 module tl_source_remap #(
@@ -119,29 +120,17 @@ module tl_source_remap #(
   // ------------------------------------------------------------------------------------------------
 
   always_comb begin
-    mst_req_o.a.opcode  = slv_req_i.a.opcode;
-    mst_req_o.a.param   = slv_req_i.a.param;
-    mst_req_o.a.size    = slv_req_i.a.size;
-    mst_req_o.a.source  = a_id;
-    mst_req_o.a.address = slv_req_i.a.address;
-    mst_req_o.a.mask    = slv_req_i.a.mask;
-    mst_req_o.a.data    = slv_req_i.a.data;
-    mst_req_o.a.corrupt = slv_req_i.a.corrupt;
-    mst_req_o.a_valid   = slv_req_i.a_valid && a_go;
-    mst_req_o.d_ready   = slv_req_i.d_ready;
+    `TL_SET_A(mst_req_o.a, slv_req_i.a)
+    mst_req_o.a.source = a_id;
+    mst_req_o.a_valid  = slv_req_i.a_valid && a_go;
+    mst_req_o.d_ready  = slv_req_i.d_ready;
   end
 
   always_comb begin
-    slv_rsp_o.a_ready   = mst_rsp_i.a_ready && a_go;
-    slv_rsp_o.d.opcode  = mst_rsp_i.d.opcode;
-    slv_rsp_o.d.param   = mst_rsp_i.d.param;
-    slv_rsp_o.d.size    = mst_rsp_i.d.size;
-    slv_rsp_o.d.source  = used_q[d_id] ? table_q[d_id] : slv_req_i.a.source;
-    slv_rsp_o.d.sink    = mst_rsp_i.d.sink;
-    slv_rsp_o.d.denied  = mst_rsp_i.d.denied;
-    slv_rsp_o.d.data    = mst_rsp_i.d.data;
-    slv_rsp_o.d.corrupt = mst_rsp_i.d.corrupt;
-    slv_rsp_o.d_valid   = mst_rsp_i.d_valid;
+    `TL_SET_D(slv_rsp_o.d, mst_rsp_i.d)
+    slv_rsp_o.d.source = used_q[d_id] ? table_q[d_id] : slv_req_i.a.source;
+    slv_rsp_o.d_valid  = mst_rsp_i.d_valid;
+    slv_rsp_o.a_ready  = mst_rsp_i.a_ready && a_go;
   end
 
 endmodule

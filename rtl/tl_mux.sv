@@ -9,6 +9,7 @@
 // A and D are independent; the mux adds no latency. Add `tl_cut` to cut paths.
 
 `include "tilelink/typedef.svh"
+`include "tilelink/assign.svh"
 
 module tl_mux #(
   parameter  tl_pkg::tl_cfg_t Cfg       = tl_pkg::TlDefaultCfg,
@@ -105,16 +106,10 @@ module tl_mux #(
     // ----------------------------------------------------------------------------------------------
 
     always_comb begin
-      mst_req_o.a.opcode  = a_out.opcode;
-      mst_req_o.a.param   = a_out.param;
-      mst_req_o.a.size    = a_out.size;
-      mst_req_o.a.source  = {a_idx, a_out.source};
-      mst_req_o.a.address = a_out.address;
-      mst_req_o.a.mask    = a_out.mask;
-      mst_req_o.a.data    = a_out.data;
-      mst_req_o.a.corrupt = a_out.corrupt;
-      mst_req_o.a_valid   = a_out_valid;
-      mst_req_o.d_ready   = 1'b0;
+      `TL_SET_A(mst_req_o.a, a_out)
+      mst_req_o.a.source = {a_idx, a_out.source};
+      mst_req_o.a_valid  = a_out_valid;
+      mst_req_o.d_ready  = 1'b0;
       for (int unsigned i = 0; i < NumPorts; i++) begin
         if (d_port == port_t'(i)) mst_req_o.d_ready = slv_reqs_i[i].d_ready;
       end
@@ -122,16 +117,10 @@ module tl_mux #(
 
     always_comb begin
       for (int unsigned i = 0; i < NumPorts; i++) begin
-        slv_rsps_o[i].a_ready   = a_gnt[i];
-        slv_rsps_o[i].d.opcode  = mst_rsp_i.d.opcode;
-        slv_rsps_o[i].d.param   = mst_rsp_i.d.param;
-        slv_rsps_o[i].d.size    = mst_rsp_i.d.size;
-        slv_rsps_o[i].d.source  = mst_rsp_i.d.source[Cfg.MstWidth-1:0];
-        slv_rsps_o[i].d.sink    = mst_rsp_i.d.sink;
-        slv_rsps_o[i].d.denied  = mst_rsp_i.d.denied;
-        slv_rsps_o[i].d.data    = mst_rsp_i.d.data;
-        slv_rsps_o[i].d.corrupt = mst_rsp_i.d.corrupt;
-        slv_rsps_o[i].d_valid   = mst_rsp_i.d_valid && (d_port == port_t'(i));
+        `TL_SET_D(slv_rsps_o[i].d, mst_rsp_i.d)
+        slv_rsps_o[i].d.source = mst_rsp_i.d.source[Cfg.MstWidth-1:0];
+        slv_rsps_o[i].d_valid  = mst_rsp_i.d_valid && (d_port == port_t'(i));
+        slv_rsps_o[i].a_ready  = a_gnt[i];
       end
     end
   end

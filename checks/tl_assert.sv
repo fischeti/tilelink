@@ -5,6 +5,7 @@
 // stability rule is that control fields stay constant during a burst.
 
 `include "tilelink/typedef.svh"
+`include "chlotzli/assertions.svh"
 
 module tl_assert #(
   parameter  tl_pkg::tl_cfg_t Cfg = tl_pkg::TlDefaultCfg,
@@ -59,9 +60,8 @@ module tl_assert #(
     __lbl: assert property (@(posedge clk_i) disable iff (!rst_ni) (__prop)) \
       else violation(__msg);
 
-  if (!tl_cfg_valid(Cfg)) begin : gen_cfg_err
-    $error("[tl_assert] inconsistent Cfg; build it with tl_pkg::tl_ul_cfg or tl_pkg::tl_uh_cfg");
-  end
+  `CHL_STATIC_ASSERT(cfg, tl_cfg_valid(Cfg),
+                     "inconsistent Cfg; build it with tl_pkg::tl_ul_cfg or tl_pkg::tl_uh_cfg")
 
   // A channel: every valid beat must be legal, accepted or not.
   `TLA(a_opcode_legal_c, a_valid |-> a_opcode_legal(tl_req_i.a.opcode, Level),

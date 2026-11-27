@@ -1,4 +1,13 @@
-// Assign macros between the TB-only `tl_if` interface and the `req_t`/`rsp_t` structs.
+// Assign macros.
+//
+// Between channel structs of two configs, field by field, so a field of another width (e.g.
+// `source` across `tl_mux`) is resized. Inside procedural blocks; set a field again after the
+// macro to change it. Where both sides have the same config, assign the struct itself.
+//
+//   `TL_SET_A(lhs, rhs)`   A channel struct <- A channel struct
+//   `TL_SET_D(lhs, rhs)`   D channel struct <- D channel struct
+//
+// Between the TB-only `tl_if` interface and the `req_t`/`rsp_t` structs:
 //
 //   `TL_ASSIGN_FROM_REQ (tl, req)`   interface <- req struct
 //   `TL_ASSIGN_TO_REQ   (req, tl)`   req struct <- interface
@@ -33,7 +42,11 @@
   __opt_as __lhs``__lsep``data    = __rhs``__rsep``data;       \
   __opt_as __lhs``__lsep``corrupt = __rhs``__rsep``corrupt;
 
-// ---- procedural ----
+// ---- channel structs ----
+`define TL_SET_A(lhs, rhs) `__TL_A_PAYLOAD(, lhs, ., rhs, .)
+`define TL_SET_D(lhs, rhs) `__TL_D_PAYLOAD(, lhs, ., rhs, .)
+
+// ---- interface, procedural ----
 `define TL_SET_FROM_REQ(tl, req)       \
   `__TL_A_PAYLOAD(, tl.a, _, req.a, .) \
   tl.a_valid = req.a_valid;            \
@@ -51,7 +64,7 @@
   rsp.d_valid = tl.d_valid;            \
   rsp.a_ready = tl.a_ready;
 
-// ---- continuous assign ----
+// ---- interface, continuous assign ----
 `define TL_ASSIGN_FROM_REQ(tl, req)          \
   `__TL_A_PAYLOAD(assign, tl.a, _, req.a, .) \
   assign tl.a_valid = req.a_valid;           \

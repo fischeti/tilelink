@@ -16,6 +16,7 @@
 
 `include "tilelink/typedef.svh"
 `include "chlotzli/registers.svh"
+`include "chlotzli/assertions.svh"
 
 module tl_fragmenter #(
   parameter  tl_pkg::tl_cfg_t Cfg       = tl_pkg::TlDefaultCfg,
@@ -40,36 +41,13 @@ module tl_fragmenter #(
 
   localparam int unsigned LgBus = $clog2(Cfg.DataWidth);
 
-  if ((MaxSize < LgBus) || (MaxSize > Cfg.MaxSize)) begin : gen_cfg_err
-    $error("tl_fragmenter: MaxSize must be between log2(DataWidth) and Cfg.MaxSize");
-  end
+  `CHL_STATIC_ASSERT(max_size, (MaxSize >= LgBus) && (MaxSize <= Cfg.MaxSize),
+                     "MaxSize must be between log2(DataWidth) and Cfg.MaxSize")
 
   if (MaxSize >= Cfg.MaxSize) begin : gen_wires
-    // Nothing is larger than `MaxSize`.
-    always_comb begin
-      mst_req_o.a.opcode  = slv_req_i.a.opcode;
-      mst_req_o.a.param   = slv_req_i.a.param;
-      mst_req_o.a.size    = slv_req_i.a.size;
-      mst_req_o.a.source  = slv_req_i.a.source;
-      mst_req_o.a.address = slv_req_i.a.address;
-      mst_req_o.a.mask    = slv_req_i.a.mask;
-      mst_req_o.a.data    = slv_req_i.a.data;
-      mst_req_o.a.corrupt = slv_req_i.a.corrupt;
-      mst_req_o.a_valid   = slv_req_i.a_valid;
-      mst_req_o.d_ready   = slv_req_i.d_ready;
-    end
-    always_comb begin
-      slv_rsp_o.a_ready   = mst_rsp_i.a_ready;
-      slv_rsp_o.d.opcode  = mst_rsp_i.d.opcode;
-      slv_rsp_o.d.param   = mst_rsp_i.d.param;
-      slv_rsp_o.d.size    = mst_rsp_i.d.size;
-      slv_rsp_o.d.source  = mst_rsp_i.d.source;
-      slv_rsp_o.d.sink    = mst_rsp_i.d.sink;
-      slv_rsp_o.d.denied  = mst_rsp_i.d.denied;
-      slv_rsp_o.d.data    = mst_rsp_i.d.data;
-      slv_rsp_o.d.corrupt = mst_rsp_i.d.corrupt;
-      slv_rsp_o.d_valid   = mst_rsp_i.d_valid;
-    end
+    // Nothing is larger than `MaxSize`. Both configs have the same widths.
+    assign mst_req_o = slv_req_i;
+    assign slv_rsp_o = mst_rsp_i;
   end else begin : gen_fragment
     localparam int unsigned FragBeats = 2 ** (MaxSize - LgBus); // data beats per fragment
     localparam int unsigned FragW     = Cfg.MaxSize - MaxSize;  // log2 of the most fragments
@@ -229,15 +207,8 @@ module tl_fragmenter #(
                       (deny_q || mst_rsp_i.d.denied);
 
     always_comb begin
-      slv_rsp_o.d.opcode  = mst_rsp_i.d.opcode;
-      slv_rsp_o.d.param   = mst_rsp_i.d.param;
-      slv_rsp_o.d.size    = mst_rsp_i.d.size;
-      slv_rsp_o.d.source  = mst_rsp_i.d.source;
-      slv_rsp_o.d.sink    = mst_rsp_i.d.sink;
-      slv_rsp_o.d.denied  = mst_rsp_i.d.denied;
-      slv_rsp_o.d.data    = mst_rsp_i.d.data;
-      slv_rsp_o.d.corrupt = mst_rsp_i.d.corrupt;
-      slv_rsp_o.d_valid   = mst_rsp_i.d_valid;
+      slv_rsp_o.d       = mst_rsp_i.d;
+      slv_rsp_o.d_valid = mst_rsp_i.d_valid;
       if (d_split) begin
         slv_rsp_o.d.size    = hdr.size;
         slv_rsp_o.d.denied  = deny_out;
