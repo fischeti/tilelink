@@ -29,7 +29,7 @@ Verification status lives in [verification.md](verification.md).
 | `tl_source_remap` | Maps a wide source onto `NumIds` IDs from a table; at most `NumIds` in flight |
 | `tl_fifo` | FIFO of `ADepth` beats on A and `DDepth` on D; 0 is wires |
 | `tl_cdc` | Clock-domain crossing, one gray-code FIFO of `Depth` beats per channel |
-| `tl_fragmenter` | Splits Get, Put and Intent above `MaxSize` into aligned fragments, one in flight, and merges the responses |
+| `tl_fragmenter` | Splits Get, Put and Intent above `MaxSize` into aligned fragments, one in flight, and merges the responses. A round trip per fragment: for TL-UL or small-burst slaves, not bandwidth |
 
 ## Planned
 

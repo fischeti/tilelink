@@ -11,6 +11,12 @@
 // or Intent's acks are merged: only the last fragment's goes on, denied if any fragment was. A Get
 // is denied if its first fragment is; a later denied fragment marks its beats corrupt.
 //
+// Limitation: a split message is slow. Each fragment waits for the previous one's response, and a
+// source stays outstanding through the cycle its response arrives (§6.4), so every fragment costs a
+// full round trip plus a cycle. The fragmenter suits converting to a TL-UL or small-burst slave,
+// not high bandwidth. Overlapping fragments would need a fragment index in the source and, for Gets,
+// a buffer to put out-of-order responses back in order.
+//
 // Atomics are never split and must fit `MaxSize`. `MaxSize` is at least one bus word and at most
 // `Cfg.MaxSize`; equal to `Cfg.MaxSize`, the fragmenter is wires.
 
