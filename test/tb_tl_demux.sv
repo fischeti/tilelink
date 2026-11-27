@@ -1,8 +1,8 @@
-// Test for `tl_demux` with four ports: three `tl_sim_mem` at 0x00..0xbf, `tl_err_slv` for the rest.
+// Test for `tl_demux` on TL-UH and TL-UL links, with four ports: three `tl_sim_mem` at 0x00..0xbf, `tl_err_slv` for the rest.
 //   * Random Get/Put traffic, 4 in flight, memories answer out of order: scoreboard and all checkers
 //     clean, every port used, no beat lost or duplicated.
-//   * After the first beat of a burst the select is random: the demux must hold it.
-//   * Multi-beat responses from several ports compete for D: they must not interleave.
+//   * TL-UH: after the first beat of a burst the select is random: the demux must hold it.
+//   * Responses from several ports compete for D: multi-beat ones must not interleave.
 `include "tilelink/typedef.svh"
 `include "tilelink/assign.svh"
 
@@ -12,7 +12,12 @@ module tb_tl_demux;
   import tl_test_pkg::*;
   import tl_tb_pkg::tl_testcase;
 
-  localparam tl_cfg_t Cfg = '{DataWidth: 4, AddrWidth: 32, SizeWidth: 3, MstWidth: 2, SlvWidth: 1};
+  // 1: TL-UL links, single beats only.
+  (* astli_sweep = "0, 1" *)
+  parameter bit Ul = 1'b0;
+
+  localparam tl_cfg_t Cfg = Ul ? tl_ul_cfg(.data_width(4), .mst_width(2)) :
+                            tl_uh_cfg(.data_width(4), .size_width(3), .mst_width(2));
   `TL_TYPEDEF_ALL(tl, Cfg)
 
   localparam time         TCLK     = 10ns;
@@ -138,7 +143,6 @@ module tb_tl_demux;
   // Fatal(0) so the test can count violations.
   tl_assert #(
     .Cfg  (Cfg),
-    .Level(UH),
     .Fatal(1'b0)
   ) i_chk_up (
     .clk_i   (clk),
@@ -155,7 +159,6 @@ module tb_tl_demux;
   for (genvar i = 0; i < NumPorts; i++) begin : gen_port
     tl_assert #(
       .Cfg  (Cfg),
-      .Level(UH),
       .Fatal(1'b0)
     ) i_chk (
       .clk_i   (clk),
@@ -223,7 +226,7 @@ module tb_tl_demux;
   endclass
 
   // A 256-byte range covers all ports. No two requests in flight overlap.
-  typedef tl_rand_master #(.Cfg(Cfg), .Level(UH), .TA(TA), .TT(TT), .MemOpsOnly(1'b1),
+  typedef tl_rand_master #(.Cfg(Cfg), .TA(TA), .TT(TT), .MemOpsOnly(1'b1),
                            .AddrSpaceBytes(256), .MaxOutstanding(4), .NoAddrOverlap(1'b1), .MaxDStall(2)) master_t;
   typedef tl_monitor #(.Cfg(Cfg), .TA(TA), .TT(TT)) monitor_t;
 
@@ -235,7 +238,7 @@ module tb_tl_demux;
   tl_testcase         tc;
 
   initial begin
-    tc    = new("tb_tl_demux");
+    tc    = new($sformatf("tb_tl_demux[Ul=%0d]", Ul));
     a_mbx = new();
     d_mbx = new();
     mst   = new(up);
@@ -276,8 +279,8 @@ module tb_tl_demux;
              "beat counts match -> nothing lost or duplicated",
              $sformatf("A %0d/%0d, D %0d/%0d up/down", up_a_beats, sum(dn_a_beats), up_d_beats,
                        sum(dn_d_beats)));
-    tc.check(n_junk > 0, "select changes during bursts -> demux holds it",
-             $sformatf("%0d beats with a different select", n_junk));
+    if (!Ul) tc.check(n_junk > 0, "select changes during bursts -> demux holds it",
+                      $sformatf("%0d beats with a different select", n_junk));
     tc.check(n_d_contend > 0, "several ports respond at once -> D arbitrated",
              $sformatf("%0d cycles", n_d_contend));
 

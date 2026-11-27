@@ -1,4 +1,5 @@
-// Test for `tl_xbar`: runs the checks in `tl_xbar_bench`, once per swept `NumCuts` per link.
+// Test for `tl_xbar`: runs the checks in `tl_xbar_bench`, once per swept `NumCuts` per link, on TL-UH
+// and TL-UL links.
 (* astli_test *)
 module tb_tl_xbar;
   import tl_tb_pkg::tl_testcase;
@@ -7,6 +8,9 @@ module tb_tl_xbar;
 
   (* astli_sweep = "0, 1" *)
   parameter int unsigned NumCuts = 0;
+  // 1: TL-UL links, single beats only.
+  (* astli_sweep = "0, 1" *)
+  parameter bit Ul = 1'b0;
 
   logic clk, rst_n;
   initial begin
@@ -15,7 +19,8 @@ module tb_tl_xbar;
   end
 
   tl_xbar_bench #(
-    .NumCuts(NumCuts)
+    .NumCuts(NumCuts),
+    .Ul     (Ul)
   ) i_bench (
     .clk_i (clk),
     .rst_ni(rst_n)
@@ -24,7 +29,7 @@ module tb_tl_xbar;
   tl_testcase tc;
 
   initial begin
-    tc    = new("tb_tl_xbar");
+    tc    = new($sformatf("tb_tl_xbar[NumCuts=%0d,Ul=%0d]", NumCuts, Ul));
     rst_n = 1'b0;
     repeat (4) @(posedge clk);
     rst_n = 1'b1;

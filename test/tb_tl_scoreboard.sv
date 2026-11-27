@@ -11,7 +11,7 @@ module tb_tl_scoreboard;
   import tl_test_pkg::*;
   import tl_tb_pkg::tl_testcase;
 
-  localparam tl_cfg_t Cfg = '{DataWidth: 4, AddrWidth: 32, SizeWidth: 3, MstWidth: 2, SlvWidth: 1};
+  localparam tl_cfg_t Cfg = tl_uh_cfg(.data_width(4), .size_width(3), .mst_width(2));
   `TL_TYPEDEF_ALL(tl, Cfg)
 
   localparam time         TCLK = 10ns;
@@ -58,7 +58,6 @@ module tb_tl_scoreboard;
   `TL_ASSIGN_TO_RESP(chk_rsp, bus)
   tl_assert #(
     .Cfg  (Cfg),
-    .Level(UH),
     .Fatal(1'b0)
   ) i_chk (
     .clk_i   (clk),
@@ -73,7 +72,7 @@ module tb_tl_scoreboard;
   mailbox #(d_beat_t) d_mbx;
 
   // A 256-byte range makes reads hit earlier writes. No two requests in flight overlap.
-  typedef tl_rand_master #(.Cfg(Cfg), .Level(UH), .TA(TA), .TT(TT), .MemOpsOnly(1'b1),
+  typedef tl_rand_master #(.Cfg(Cfg), .TA(TA), .TT(TT), .MemOpsOnly(1'b1),
                            .AddrSpaceBytes(256), .MaxOutstanding(4), .NoAddrOverlap(1'b1)) master_t;
   typedef tl_monitor #(.Cfg(Cfg), .TA(TA), .TT(TT)) monitor_t;
   typedef tl_scoreboard #(.Cfg(Cfg)) scoreboard_t;

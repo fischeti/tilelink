@@ -1,7 +1,8 @@
-// Test for `tl_mux` with four ports in front of one out-of-order `tl_sim_mem`.
+// Test for `tl_mux` with four ports in front of one out-of-order `tl_sim_mem`, on TL-UH and TL-UL
+// links.
 //   * Each port has a random master (4 in flight) with its own 256-byte window and its own
 //     scoreboard: data correct, every response back on the right port with the original source.
-//   * Bursts from several ports compete for A: they must not interleave (checker on the manager
+//   * Bursts (TL-UH) from several ports compete for A: they must not interleave (checker on the manager
 //     port), and no beat is lost or duplicated.
 `include "tilelink/typedef.svh"
 `include "tilelink/assign.svh"
@@ -12,9 +13,14 @@ module tb_tl_mux;
   import tl_test_pkg::*;
   import tl_tb_pkg::tl_testcase;
 
+  // 1: TL-UL links, single beats only.
+  (* astli_sweep = "0, 1" *)
+  parameter bit Ul = 1'b0;
+
   localparam int unsigned NumPorts = 4;
-  localparam tl_cfg_t Cfg = '{DataWidth: 4, AddrWidth: 32, SizeWidth: 3, MstWidth: 2, SlvWidth: 1};
-  localparam tl_cfg_t MstCfg = tl_mux_cfg(Cfg, NumPorts);
+  localparam tl_cfg_t     Cfg      = Ul ? tl_ul_cfg(.data_width(4), .mst_width(2)) :
+                                     tl_uh_cfg(.data_width(4), .size_width(3), .mst_width(2));
+  localparam tl_cfg_t     MstCfg   = tl_mux_cfg(Cfg, NumPorts);
   `TL_TYPEDEF_ALL(tl, Cfg)
   `TL_TYPEDEF_ALL(mst, MstCfg)
 
@@ -67,7 +73,6 @@ module tb_tl_mux;
   // Fatal(0) so the test can count violations.
   tl_assert #(
     .Cfg  (MstCfg),
-    .Level(UH),
     .Fatal(1'b0)
   ) i_chk_dn (
     .clk_i   (clk),
@@ -109,7 +114,6 @@ module tb_tl_mux;
 
     tl_assert #(
       .Cfg  (Cfg),
-      .Level(UH),
       .Fatal(1'b0)
     ) i_chk (
       .clk_i   (clk),
@@ -120,7 +124,7 @@ module tb_tl_mux;
     assign up_viol[i] = i_chk.n_violations;
 
     // No two requests in flight overlap, so the scoreboard can predict every read.
-    typedef tl_rand_master #(.Cfg(Cfg), .Level(UH), .TA(TA), .TT(TT), .MemOpsOnly(1'b1),
+    typedef tl_rand_master #(.Cfg(Cfg), .TA(TA), .TT(TT), .MemOpsOnly(1'b1),
                              .AddrSpaceBytes(Win), .AddrBase(i * Win), .MaxOutstanding(4),
                              .NoAddrOverlap(1'b1), .MaxDStall(2)) master_t;
 
@@ -187,7 +191,7 @@ module tb_tl_mux;
   tl_testcase tc;
 
   initial begin
-    tc    = new("tb_tl_mux");
+    tc    = new($sformatf("tb_tl_mux[Ul=%0d]", Ul));
     rst_n = 1'b0;
     repeat (4) @(posedge clk);
     rst_n = 1'b1;

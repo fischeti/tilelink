@@ -1,7 +1,7 @@
-// Test for `tl_err_slv`.
-//   * Random TL-UH traffic with bursts, 4 in flight: no violations, every D beat is denied, and every
-//     data beat is corrupt and zero.
-//   * One request per kind of burst: the A and D beat counts are exact.
+// Test for `tl_err_slv` on a TL-UH and a TL-UL link.
+//   * Random traffic (TL-UH: all opcodes, bursts), 4 in flight: no violations, every D beat is
+//     denied, and every data beat is corrupt and zero.
+//   * One request per kind of message: the A and D beat counts are exact.
 `include "tilelink/typedef.svh"
 `include "tilelink/assign.svh"
 
@@ -11,7 +11,12 @@ module tb_tl_err_slv;
   import tl_test_pkg::*;
   import tl_tb_pkg::tl_testcase;
 
-  localparam tl_cfg_t Cfg = '{DataWidth: 4, AddrWidth: 32, SizeWidth: 3, MstWidth: 2, SlvWidth: 1};
+  // 1: TL-UL link, single beats only. 0: TL-UH, bursts up to 8 beats, exactly `MaxSize`.
+  (* astli_sweep = "0, 1" *)
+  parameter bit Ul = 1'b0;
+
+  localparam tl_cfg_t Cfg = Ul ? tl_ul_cfg(.data_width(4), .mst_width(2)) :
+                            tl_uh_cfg(.data_width(4), .size_width(3), .mst_width(2), .max_size(5));
   `TL_TYPEDEF_ALL(tl, Cfg)
 
   localparam time         TCLK = 10ns;
@@ -48,7 +53,6 @@ module tb_tl_err_slv;
   // Fatal(0) so the test can count violations.
   tl_assert #(
     .Cfg  (Cfg),
-    .Level(UH),
     .Fatal(1'b0)
   ) i_chk (
     .clk_i   (clk),
@@ -75,7 +79,7 @@ module tb_tl_err_slv;
   end
 
   // Bursts up to 8 beats (size 5 on a 4-byte bus).
-  typedef tl_rand_master #(.Cfg(Cfg), .Level(UH), .TA(TA), .TT(TT), .MaxBurstBeats(8),
+  typedef tl_rand_master #(.Cfg(Cfg), .TA(TA), .TT(TT), .MaxBurstBeats(8),
                            .MaxOutstanding(4)) master_t;
   typedef tl_a_beat #(.Cfg(Cfg)) a_beat_t;
 
@@ -107,7 +111,7 @@ module tb_tl_err_slv;
   endtask
 
   initial begin
-    tc  = new("tb_tl_err_slv");
+    tc  = new($sformatf("tb_tl_err_slv[Ul=%0d]", Ul));
     mst = new(bus);
     mst.reset();
     rst_n = 1'b0;
@@ -119,7 +123,7 @@ module tb_tl_err_slv;
     mst.run(NTxn); // returns after the last response
     repeat (10) @(posedge clk);
     tc.check(i_chk.n_violations == 0,
-             $sformatf("%0d random TL-UH messages, 4 outstanding -> checker silent", NTxn),
+             $sformatf("%0d random messages, 4 outstanding -> checker silent", NTxn),
              $sformatf("%0d violations", i_chk.n_violations));
     tc.check((d_beats > 0) && (n_not_denied == 0), "every D beat is denied",
              $sformatf("%0d of %0d not denied", n_not_denied, d_beats));
@@ -128,14 +132,20 @@ module tb_tl_err_slv;
              $sformatf("%0d of %0d not corrupt, %0d nonzero", n_not_corrupt, d_data_beats,
                        n_nonzero));
 
-    // ---- beat counts per kind of burst ----
-    directed(Get, 2, 1, 1);
-    directed(Get, 4, 1, 4);
-    directed(PutFullData, 4, 4, 1);
-    directed(PutPartialData, 5, 8, 1);
-    directed(ArithmeticData, 3, 2, 2);
-    directed(LogicalData, 2, 1, 1);
-    directed(Intent, 5, 1, 1);
+    // ---- beat counts per kind of message ----
+    if (Ul) begin
+      directed(Get, 2, 1, 1);
+      directed(PutFullData, 2, 1, 1);
+      directed(PutPartialData, 2, 1, 1);
+    end else begin
+      directed(Get, 2, 1, 1);
+      directed(Get, 4, 1, 4);
+      directed(PutFullData, 4, 4, 1);
+      directed(PutPartialData, 5, 8, 1);
+      directed(ArithmeticData, 3, 2, 2);
+      directed(LogicalData, 2, 1, 1);
+      directed(Intent, 5, 1, 1);
+    end
     tc.check(i_chk.n_violations == 0, "directed requests -> checker silent",
              $sformatf("%0d violations", i_chk.n_violations));
 

@@ -1,13 +1,24 @@
 # TileLink Modules
 
 TL-UL and TL-UH RTL in `rtl/`. All modules use struct ports from `include/tilelink/typedef.svh`.
+
+Every module takes a link config `Cfg`. Build it with `tl_pkg::tl_ul_cfg` or `tl_pkg::tl_uh_cfg`:
+
+```systemverilog
+tl_ul_cfg(.data_width(4), .mst_width(2))                 // single beats, SizeWidth 2
+tl_uh_cfg(.data_width(8), .size_width(3))                // bursts up to 128 B
+tl_uh_cfg(.data_width(8), .size_width(4), .max_size(6))  // 4-bit size field, bursts up to 64 B
+```
+
+`MaxSize` (log2 bytes of the largest message) sizes the beat counters. On a link without bursts
+(TL-UL) the counters are tied to zero.
 Verification status lives in [verification.md](verification.md).
 
 ## Done
 
 | Module | What it does |
 |---|---|
-| `tl_pkg` | Config struct, opcodes, beat and config helpers |
+| `tl_pkg` | Config struct and constructors, opcodes, beat and config helpers |
 | `tl_cut` | `NumCuts` register stages per channel; 0 is wires |
 | `tl_err_slv` | Denies every request |
 | `tl_burst_lock` | Tracks a burst on one channel and holds a select for it |

@@ -6,7 +6,7 @@ module tb_tl_cut;
   import tl_pkg::*;
   import tl_tb_pkg::tl_testcase;
 
-  localparam tl_cfg_t Cfg  = '{DataWidth: 4, AddrWidth: 32, SizeWidth: 3, MstWidth: 2, SlvWidth: 1};
+  localparam tl_cfg_t Cfg  = tl_uh_cfg(.data_width(4), .size_width(3), .mst_width(2));
   localparam time     TCLK = 10ns;
 
   (* astli_sweep = "0, 1, 3" *)

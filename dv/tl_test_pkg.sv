@@ -243,7 +243,6 @@ package tl_test_pkg;
   /// free source ID; the number of IDs limits how many are in flight.
   class tl_rand_master #(
     parameter tl_cfg_t     Cfg            = TlDefaultCfg,
-    parameter tl_level_e   Level          = UH,
     parameter time         TA             = 0ns,
     parameter time         TT             = 0ns,
     parameter int unsigned MaxBurstBeats  = 4,
@@ -322,7 +321,7 @@ package tl_test_pkg;
       int unsigned max_size;
       size_t       size;
       // TL-UL and `MemOpsOnly` allow only Get and Put.
-      if (MemOpsOnly || (Level == UL)) begin
+      if (MemOpsOnly || (Cfg.Level == UL)) begin
         case ($urandom_range(0, 2))
           0: op = Get;
           1: op = PutFullData;
@@ -338,10 +337,10 @@ package tl_test_pkg;
           default: op = Intent;
         endcase
       end
-      // TL-UL: one beat. TL-UH: up to MaxBurstBeats.
-      max_size = (Level == UL) ? $clog2(Cfg.DataWidth) :
-                 $clog2(Cfg.DataWidth) + $clog2(MaxBurstBeats);
-      size     = size_t'($urandom_range(0, max_size));
+      // Up to MaxBurstBeats, capped by the link (TL-UL: one beat).
+      max_size = $clog2(Cfg.DataWidth) + $clog2(MaxBurstBeats);
+      if (max_size > Cfg.MaxSize) max_size = Cfg.MaxSize;
+      size = size_t'($urandom_range(0, max_size));
 
       b.opcode  = op;
       b.param   = '0;

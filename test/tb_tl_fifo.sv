@@ -15,7 +15,7 @@ module tb_tl_fifo;
   (* astli_sweep = "0, 1, 4" *)
   parameter int unsigned Depth = 2;
 
-  localparam tl_cfg_t Cfg = '{DataWidth: 4, AddrWidth: 32, SizeWidth: 3, MstWidth: 3, SlvWidth: 1};
+  localparam tl_cfg_t Cfg = tl_uh_cfg(.data_width(4), .size_width(3), .mst_width(3));
   `TL_TYPEDEF_ALL(tl, Cfg)
 
   localparam time         TCLK = 10ns;
@@ -73,7 +73,6 @@ module tb_tl_fifo;
   // Fatal(0) so the test can count violations.
   tl_assert #(
     .Cfg  (Cfg),
-    .Level(UH),
     .Fatal(1'b0)
   ) i_chk_up (
     .clk_i   (clk),
@@ -84,7 +83,6 @@ module tb_tl_fifo;
 
   tl_assert #(
     .Cfg  (Cfg),
-    .Level(UH),
     .Fatal(1'b0)
   ) i_chk_dn (
     .clk_i   (clk),
@@ -132,7 +130,7 @@ module tb_tl_fifo;
   typedef tl_a_beat #(.Cfg(Cfg)) a_beat_t;
   typedef tl_d_beat #(.Cfg(Cfg)) d_beat_t;
   // No two requests in flight overlap, so the scoreboard can predict every read.
-  typedef tl_rand_master #(.Cfg(Cfg), .Level(UH), .TA(TA), .TT(TT), .MemOpsOnly(1'b1),
+  typedef tl_rand_master #(.Cfg(Cfg), .TA(TA), .TT(TT), .MemOpsOnly(1'b1),
                            .AddrSpaceBytes(256), .MaxOutstanding(8), .NoAddrOverlap(1'b1),
                            .MaxDStall(6)) master_t;
   typedef tl_monitor #(.Cfg(Cfg), .TA(TA), .TT(TT)) monitor_t;

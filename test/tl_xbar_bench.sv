@@ -11,8 +11,9 @@
 
 module tl_xbar_bench #(
   parameter int unsigned NumCuts = 0,
-  parameter time         TA      = 2ns, // drive delay
-  parameter time         TT      = 8ns  // sample delay
+  parameter bit          Ul      = 1'b0, // TL-UL links
+  parameter time         TA      = 2ns,  // drive delay
+  parameter time         TT      = 8ns   // sample delay
 ) (
   input logic clk_i,
   input logic rst_ni
@@ -29,7 +30,8 @@ module tl_xbar_bench #(
   localparam int unsigned MemBytes   = 'h100; // bytes per memory in each window
   localparam int unsigned DefaultSlv = 2;     // the master with a default port
 
-  localparam tl_cfg_t Cfg = '{DataWidth: 4, AddrWidth: 32, SizeWidth: 3, MstWidth: 2, SlvWidth: 1};
+  localparam tl_cfg_t Cfg    = Ul ? tl_ul_cfg(.data_width(4), .mst_width(2)) :
+                               tl_uh_cfg(.data_width(4), .size_width(3), .mst_width(2));
   localparam tl_cfg_t MstCfg = tl_mux_cfg(Cfg, NumSlv);
   `TL_TYPEDEF_ALL(tl, Cfg)
   `TL_TYPEDEF_ALL(mst, MstCfg)
@@ -108,7 +110,6 @@ module tl_xbar_bench #(
 
     tl_assert #(
       .Cfg  (MstCfg),
-      .Level(UH),
       .Fatal(1'b0)
     ) i_chk (
       .clk_i   (clk_i),
@@ -210,7 +211,6 @@ module tl_xbar_bench #(
 
     tl_assert #(
       .Cfg  (Cfg),
-      .Level(UH),
       .Fatal(1'b0)
     ) i_chk (
       .clk_i   (clk_i),
@@ -225,7 +225,7 @@ module tl_xbar_bench #(
     end
 
     // No two requests in flight overlap, so the scoreboard can predict every read.
-    typedef tl_rand_master #(.Cfg(Cfg), .Level(UH), .TA(TA), .TT(TT), .MemOpsOnly(1'b1),
+    typedef tl_rand_master #(.Cfg(Cfg), .TA(TA), .TT(TT), .MemOpsOnly(1'b1),
                              .AddrSpaceBytes(Win), .AddrBase(i * Win), .MaxOutstanding(4),
                              .NoAddrOverlap(1'b1), .MaxDStall(2)) master_t;
 
@@ -264,8 +264,8 @@ module tl_xbar_bench #(
         automatic a_beat_t rd = new;
         foreach (done[k]) wait (done[k]);
         rd.opcode  = Get;
-        rd.size    = 3'd2; // one 4-byte beat
-        rd.source  = '0;   // nothing else in flight
+        rd.size    = tl_size_t'(2); // one 4-byte beat
+        rd.source  = '0;            // nothing else in flight
         rd.address = 32'h0000_0040;
         rd.mask    = '1;
         probe      = 1'b1;
@@ -285,7 +285,7 @@ module tl_xbar_bench #(
 
   /// Wait for all traffic, then record the checks.
   task automatic run(input tl_testcase tc);
-    string tag = $sformatf("[NumCuts=%0d] ", NumCuts);
+    string tag = $sformatf("[NumCuts=%0d,Ul=%0d] ", NumCuts, Ul);
     bit    all_hit = 1'b1;
     wait (lat_done);
 

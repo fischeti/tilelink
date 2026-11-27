@@ -1,11 +1,11 @@
-// Test for `tl_source_remap`, once per swept `NumIds`.
+// Test for `tl_source_remap`, once per swept `NumIds`, on TL-UH and TL-UL links.
 //   * Memory: four random masters (4 in flight each) go through `tl_mux`, so the wide source uses
 //     its upper bits, then through the remapper onto an out-of-order `tl_sim_mem`. Scoreboards per
 //     port check data and that every response comes back on the right port with its source. Up to
 //     16 requests compete for `NumIds` IDs: A must stall when all are taken, never exceed them.
 //   * Same-cycle responses: a random master behind a second remapper on `tl_comb_slave`, which
-//     answers on the first A beat. The response's ID is not in the table yet, and a Put burst's
-//     AccessAck frees its ID before the burst ends.
+//     answers on the first A beat. The response's ID is not in the table yet, and (TL-UH) a Put
+//     burst's AccessAck frees its ID before the burst ends.
 `include "tilelink/typedef.svh"
 `include "tilelink/assign.svh"
 
@@ -17,11 +17,15 @@ module tb_tl_source_remap;
 
   (* astli_sweep = "1, 3, 8" *)
   parameter int unsigned NumIds = 3;
+  // 1: TL-UL links, single beats only.
+  (* astli_sweep = "0, 1" *)
+  parameter bit Ul = 1'b0;
 
   localparam int unsigned NumPorts = 4;
-  localparam tl_cfg_t Cfg = '{DataWidth: 4, AddrWidth: 32, SizeWidth: 3, MstWidth: 2, SlvWidth: 1};
-  localparam tl_cfg_t WideCfg = tl_mux_cfg(Cfg, NumPorts);
-  localparam tl_cfg_t NarCfg  = tl_source_remap_cfg(WideCfg, NumIds);
+  localparam tl_cfg_t     Cfg      = Ul ? tl_ul_cfg(.data_width(4), .mst_width(2)) :
+                                     tl_uh_cfg(.data_width(4), .size_width(3), .mst_width(2));
+  localparam tl_cfg_t     WideCfg  = tl_mux_cfg(Cfg, NumPorts);
+  localparam tl_cfg_t     NarCfg   = tl_source_remap_cfg(WideCfg, NumIds);
   `TL_TYPEDEF_ALL(tl, Cfg)
   `TL_TYPEDEF_ALL(wide, WideCfg)
   `TL_TYPEDEF_ALL(nar, NarCfg)
@@ -91,7 +95,6 @@ module tb_tl_source_remap;
   // Fatal(0) so the test can count violations.
   tl_assert #(
     .Cfg  (WideCfg),
-    .Level(UH),
     .Fatal(1'b0)
   ) i_chk_mid (
     .clk_i   (clk),
@@ -102,7 +105,6 @@ module tb_tl_source_remap;
 
   tl_assert #(
     .Cfg  (NarCfg),
-    .Level(UH),
     .Fatal(1'b0)
   ) i_chk_dn (
     .clk_i   (clk),
@@ -140,7 +142,6 @@ module tb_tl_source_remap;
 
     tl_assert #(
       .Cfg  (Cfg),
-      .Level(UH),
       .Fatal(1'b0)
     ) i_chk (
       .clk_i   (clk),
@@ -151,7 +152,7 @@ module tb_tl_source_remap;
     assign up_viol[i] = i_chk.n_violations;
 
     // No two requests in flight overlap, so the scoreboard can predict every read.
-    typedef tl_rand_master #(.Cfg(Cfg), .Level(UH), .TA(TA), .TT(TT), .MemOpsOnly(1'b1),
+    typedef tl_rand_master #(.Cfg(Cfg), .TA(TA), .TT(TT), .MemOpsOnly(1'b1),
                              .AddrSpaceBytes(Win), .AddrBase(i * Win), .MaxOutstanding(4),
                              .NoAddrOverlap(1'b1), .MaxDStall(2)) master_t;
 
@@ -228,7 +229,6 @@ module tb_tl_source_remap;
   // Wrong sources show up here: a response without a request, or with the wrong opcode or size.
   tl_assert #(
     .Cfg  (WideCfg),
-    .Level(UH),
     .Fatal(1'b0)
   ) i_chk_c_up (
     .clk_i   (clk),
@@ -239,7 +239,6 @@ module tb_tl_source_remap;
 
   tl_assert #(
     .Cfg  (NarCfg),
-    .Level(UH),
     .Fatal(1'b0)
   ) i_chk_c_dn (
     .clk_i   (clk),
@@ -248,7 +247,7 @@ module tb_tl_source_remap;
     .tl_rsp_i(c_dn_rsp)
   );
 
-  typedef tl_rand_master #(.Cfg(WideCfg), .Level(UH), .TA(TA), .TT(TT), .MemOpsOnly(1'b1),
+  typedef tl_rand_master #(.Cfg(WideCfg), .TA(TA), .TT(TT), .MemOpsOnly(1'b1),
                            .MaxOutstanding(8), .MaxDStall(2)) c_master_t;
 
   c_master_t c_mst;
@@ -325,7 +324,7 @@ module tb_tl_source_remap;
   tl_testcase tc;
 
   initial begin
-    tc    = new($sformatf("tb_tl_source_remap[NumIds=%0d]", NumIds));
+    tc    = new($sformatf("tb_tl_source_remap[NumIds=%0d,Ul=%0d]", NumIds, Ul));
     rst_n = 1'b0;
     repeat (4) @(posedge clk);
     rst_n = 1'b1;
@@ -354,8 +353,8 @@ module tb_tl_source_remap;
     tc.check((i_chk_c_up.n_violations == 0) && (i_chk_c_dn.n_violations == 0),
              $sformatf("%0d requests answered in their first cycle -> checkers silent", NTxn),
              $sformatf("%0d wide, %0d narrow", i_chk_c_up.n_violations, i_chk_c_dn.n_violations));
-    tc.check(c_early_acks > 0, "Put bursts acked before their last A beat",
-             $sformatf("%0d", c_early_acks));
+    if (!Ul) tc.check(c_early_acks > 0, "Put bursts acked before their last A beat",
+                      $sformatf("%0d", c_early_acks));
 
     tc.finish();
   end

@@ -26,7 +26,7 @@ module tl_err_slv #(
 
   /// Number of beats minus one.
   function automatic cnt_t beats_m1(input logic has_data, input size_t size);
-    return cnt_t'(tl_num_beats(has_data, int'(size), Cfg.DataWidth) - 1);
+    return cnt_t'(tl_msg_beats(Cfg, has_data, int'(size)) - 1);
   endfunction
 
   // StIdle: wait for a first A beat. StReq: take the rest of the A burst. StRsp: send the D beats.
@@ -100,6 +100,7 @@ module tl_err_slv #(
       end
       default: state_d = StIdle;
     endcase
+    if (!tl_has_bursts(Cfg)) cnt_d = '0; // single beats: no state
   end
 
   `CHL_FF(state_q, state_d, StIdle)

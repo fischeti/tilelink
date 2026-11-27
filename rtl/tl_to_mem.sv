@@ -59,8 +59,8 @@ module tl_to_mem #(
 
   // Memory accesses of a message: reads per D beat for Get, writes per A beat for Put.
   function automatic cnt_t accesses_m1(input a_opcode_e op, input size_t size);
-    if (op == Get) return cnt_t'(tl_num_beats(1'b1, int'(size), Cfg.DataWidth) - 1);
-    return cnt_t'(tl_num_beats(a_opcode_has_data(op), int'(size), Cfg.DataWidth) - 1);
+    if (op == Get) return cnt_t'(tl_msg_beats(Cfg, 1'b1, int'(size)) - 1);
+    return cnt_t'(tl_msg_beats(Cfg, a_opcode_has_data(op), int'(size)) - 1);
   endfunction
 
   // ------------------------------------------------------------------------------------------------
@@ -134,6 +134,7 @@ module tl_to_mem #(
       // A Get beat stays until its last read; any other beat is used up by one step.
       a_pop = (a.opcode != Get) || (a_cnt_q == accesses_m1(a.opcode, a.size));
     end
+    if (!tl_has_bursts(Cfg)) a_cnt_d = '0; // single beats: no state
   end
 
   always_comb begin
@@ -182,7 +183,7 @@ module tl_to_mem #(
   assign d_op   = a_to_d_opcode(desc.op);
   assign d_deny = (desc.op == ArithmeticData) || (desc.op == LogicalData);
   assign d_last = is_put(desc.op) ? accesses_m1(desc.op, desc.size) :
-                  cnt_t'(tl_num_beats(d_opcode_has_data(d_op), int'(desc.size), Cfg.DataWidth) - 1);
+                  cnt_t'(tl_msg_beats(Cfg, d_opcode_has_data(d_op), int'(desc.size)) - 1);
   assign d_hs   = slv_rsp_o.d_valid && slv_req_i.d_ready;
 
   always_comb begin
@@ -220,6 +221,7 @@ module tl_to_mem #(
         d_cnt_d = d_cnt_q + 1;
       end
     end
+    if (!tl_has_bursts(Cfg)) d_cnt_d = '0; // single beats: no state
   end
 
   `CHL_FF(d_cnt_q, d_cnt_d, '0)

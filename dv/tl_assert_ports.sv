@@ -4,9 +4,8 @@
 `include "tilelink/typedef.svh"
 
 module tl_assert_ports #(
-  parameter  tl_pkg::tl_cfg_t   Cfg      = tl_pkg::TlDefaultCfg,
-  parameter  int unsigned       NumPorts = 1,
-  parameter  tl_pkg::tl_level_e Level    = tl_pkg::UH,
+  parameter  tl_pkg::tl_cfg_t Cfg      = tl_pkg::TlDefaultCfg,
+  parameter  int unsigned     NumPorts = 1,
   parameter  bit  Fatal = 1'b1,
   localparam type req_t = `TL_REQ_T(Cfg),
   localparam type rsp_t = `TL_RSP_T(Cfg)
@@ -19,7 +18,6 @@ module tl_assert_ports #(
   for (genvar i = 0; i < NumPorts; i++) begin : gen_port
     tl_assert #(
       .Cfg  (Cfg),
-      .Level(Level),
       .Fatal(Fatal)
     ) i_tl_assert (
       .clk_i   (clk_i),

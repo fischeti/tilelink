@@ -1,26 +1,30 @@
 package tl_pkg;
 
+  /// TileLink conformance level.
+  typedef enum logic [1:0] {
+    UL, // Uncached Lightweight (single beat)
+    UH, // Uncached Heavyweight (bursts, atomics, hints)
+    C   // Cached (coherence; out of scope for now)
+  } tl_level_e;
+
+  /// Link config. Build it with `tl_ul_cfg` or `tl_uh_cfg`, which fill in `MaxSize`.
   typedef struct packed {
+    /// Conformance level of the link.
+    tl_level_e   Level;
     /// `w`: Width of the data bus in **bytes**. Must be a power of two.
     int unsigned DataWidth;
     /// `a`: Width of each address field in bits.
     int unsigned AddrWidth;
     /// `z`: Width of each size field in bits.
     int unsigned SizeWidth;
+    /// Largest message on the link, log2 of its bytes. At most `2**SizeWidth - 1`. TL-UL:
+    /// `log2(DataWidth)`, so every message is one beat.
+    int unsigned MaxSize;
     /// `o`: Number of bits needed to disambiguate per-link master sources.
     int unsigned MstWidth;
     /// `i`: Number of bits needed to disambiguate per-link slave sinks.
     int unsigned SlvWidth;
   } tl_cfg_t;
-
-  /// Default config, so modules elaborate standalone (e.g. in a language server). Always override it.
-  localparam tl_cfg_t TlDefaultCfg = '{
-      DataWidth: 4, // 4-byte (32-bit) data bus
-      AddrWidth: 32,
-      SizeWidth: 3,
-      MstWidth:  1,
-      SlvWidth:  1
-  };
 
   /// Channel A opcodes (TL-UL and TL-UH).
   typedef enum logic [2:0] {
@@ -38,13 +42,6 @@ package tl_pkg;
     AccessAckData = 3'd1,
     HintAck       = 3'd2
   } d_opcode_e;
-
-  /// TileLink conformance level.
-  typedef enum logic [1:0] {
-    UL, // Uncached Lightweight (single beat)
-    UH, // Uncached Heavyweight (bursts, atomics, hints)
-    C   // Cached (coherence; out of scope for now)
-  } tl_level_e;
 
   /// True if the A-channel opcode carries a data payload.
   function automatic logic a_opcode_has_data(a_opcode_e op);
@@ -93,12 +90,69 @@ package tl_pkg;
     return c;
   endfunction
 
-  /// Width of a counter that holds the beats of the largest burst (`2**(2**SizeWidth - 1)` bytes)
-  /// minus one.
+  /// TL-UL config. Every message is one beat: `MaxSize = log2(data_width)`. `size_width` 0 is the
+  /// smallest that fits.
+  function automatic tl_cfg_t tl_ul_cfg(
+    input int unsigned data_width,
+    input int unsigned addr_width = 32,
+    input int unsigned mst_width  = 1,
+    input int unsigned slv_width  = 1,
+    input int unsigned size_width = 0
+  );
+    tl_cfg_t c;
+    c.Level     = UL;
+    c.DataWidth = data_width;
+    c.AddrWidth = addr_width;
+    c.MaxSize   = $clog2(data_width);
+    c.SizeWidth = (size_width != 0) ? size_width : (c.MaxSize > 0) ? $clog2(c.MaxSize + 1) : 1;
+    c.MstWidth  = mst_width;
+    c.SlvWidth  = slv_width;
+    return c;
+  endfunction
+
+  /// TL-UH config. `max_size` (log2 bytes) caps bursts below what `size_width` can encode; -1 is
+  /// no cap, `2**size_width - 1`.
+  function automatic tl_cfg_t tl_uh_cfg(
+    input int unsigned data_width,
+    input int unsigned size_width,
+    input int unsigned addr_width = 32,
+    input int unsigned mst_width  = 1,
+    input int unsigned slv_width  = 1,
+    input int          max_size   = -1
+  );
+    tl_cfg_t c;
+    c.Level     = UH;
+    c.DataWidth = data_width;
+    c.AddrWidth = addr_width;
+    c.SizeWidth = size_width;
+    c.MaxSize   = (max_size >= 0) ? max_size : 2 ** size_width - 1;
+    c.MstWidth  = mst_width;
+    c.SlvWidth  = slv_width;
+    return c;
+  endfunction
+
+  /// True if `cfg` is consistent: a power-of-two data width, `MaxSize` encodable in `SizeWidth`,
+  /// and TL-UL single-beat. TL-C is not supported.
+  function automatic bit tl_cfg_valid(input tl_cfg_t cfg);
+    int unsigned lg_bus = $clog2(cfg.DataWidth);
+    if ((cfg.DataWidth == 0) || ((1 << lg_bus) != cfg.DataWidth)) return 0;
+    if (cfg.MaxSize > 2 ** cfg.SizeWidth - 1) return 0;
+    if ((cfg.Level == UL) && (cfg.MaxSize != lg_bus)) return 0;
+    return cfg.Level != C;
+  endfunction
+
+  /// Default config, so modules elaborate standalone (e.g. in a language server). Always override it.
+  localparam tl_cfg_t TlDefaultCfg = tl_uh_cfg(.data_width(4), .size_width(3));
+
+  /// True if a message on the link can take more than one beat.
+  function automatic bit tl_has_bursts(input tl_cfg_t cfg);
+    return cfg.MaxSize > $clog2(cfg.DataWidth);
+  endfunction
+
+  /// Width of a counter that holds the beats of the largest message minus one. At least 1.
   function automatic int unsigned tl_beat_cnt_width(input tl_cfg_t cfg);
-    int unsigned max_size = 2 ** cfg.SizeWidth - 1;
     int unsigned lg_bytes = $clog2(cfg.DataWidth);
-    return (max_size > lg_bytes) ? (max_size - lg_bytes) : 1;
+    return (cfg.MaxSize > lg_bytes) ? (cfg.MaxSize - lg_bytes) : 1;
   endfunction
 
   /// Number of beats of a message on a `bus_bytes`-wide bus. Messages without data are one beat.
@@ -111,6 +165,17 @@ package tl_pkg;
     int unsigned lg_bus = $clog2(bus_bytes);
     if (!has_data || (size <= lg_bus)) return 1;
     return 1 << (size - lg_bus);
+  endfunction
+
+  /// `tl_num_beats` for RTL on a `cfg` link: sizes above `MaxSize` count as `MaxSize`, so the
+  /// result fits `tl_beat_cnt_width`, and on a link without bursts it is the constant 1.
+  function automatic int unsigned tl_msg_beats(
+    input tl_cfg_t     cfg,
+    input logic        has_data,
+    input int unsigned size // log2(bytes)
+  );
+    if (!tl_has_bursts(cfg)) return 1;
+    return tl_num_beats(has_data, (size > cfg.MaxSize) ? cfg.MaxSize : size, cfg.DataWidth);
   endfunction
 
 endpackage

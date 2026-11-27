@@ -1,7 +1,8 @@
 // Test for `tl_assert`.
 //   * Legal traffic, including dropping valid and changing an unaccepted beat: no violation.
-//   * Misaligned Get, control change mid-burst, source reuse, response without request: each must
-//     be flagged.
+//   * Misaligned Get, size above `MaxSize`, control change mid-burst, source reuse, response without
+//     request: each must be flagged.
+//   * The config constructors fill in `SizeWidth` and `MaxSize`; `tl_cfg_valid` rejects bad configs.
 // The bus is reset between phases.
 `include "tilelink/typedef.svh"
 
@@ -9,7 +10,8 @@
 module tb_tl_assert;
   import tl_pkg::*;
   import tl_tb_pkg::tl_testcase;
-  localparam tl_cfg_t Cfg = '{DataWidth: 4, AddrWidth: 32, SizeWidth: 3, MstWidth: 2, SlvWidth: 1};
+  // Bursts up to 16 bytes, below the 128 a 3-bit size could encode.
+  localparam tl_cfg_t Cfg = tl_uh_cfg(.data_width(4), .size_width(3), .mst_width(2), .max_size(4));
   `TL_TYPEDEF_ALL(tl, Cfg)
 
   logic clk, rst_n, force_stall;
@@ -46,7 +48,6 @@ module tb_tl_assert;
   // Fatal(0) so the test can count violations.
   tl_assert #(
     .Cfg  (Cfg),
-    .Level(UH),
     .Fatal(1'b0)
   ) i_tl_assert (
     .clk_i   (clk),
@@ -151,6 +152,15 @@ module tb_tl_assert;
     repeat (4) @(posedge clk);
     tc.check(fired(), "misaligned Get (addr 0x42, size 2) -> a_addr_aligned fires");
 
+    // ---- size above MaxSize, offered but never accepted ----
+    phase_reset();
+    @(negedge clk);
+    use_direct         = 1'b1;
+    req_direct.a       = mk_get(32'h0000_0200, 3'd5, 2'd1);
+    req_direct.a_valid = 1'b1;
+    @(negedge clk);
+    tc.check(fired(), "32-byte Get on a 16-byte MaxSize link -> a_size_max fires");
+
     // ---- control change mid-burst ----
     phase_reset();
     i_bfm.send_msg_bad_const(mk_put(32'h0000_0100, 3'd4, 2'd1));
@@ -198,6 +208,36 @@ module tb_tl_assert;
 
     // Clear the illegal response, or the checker keeps reporting it.
     phase_reset();
+
+    // ---- configs ----
+    begin
+      automatic tl_cfg_t ul8 = tl_ul_cfg(.data_width(8));
+      automatic tl_cfg_t ul1 = tl_ul_cfg(.data_width(1));
+      automatic tl_cfg_t uh = tl_uh_cfg(.data_width(4), .size_width(3));
+      automatic tl_cfg_t bad_ul = ul8;
+      automatic tl_cfg_t bad_max = uh;
+      automatic tl_cfg_t bad_width = uh;
+      bad_ul.MaxSize      = 4;
+      bad_max.MaxSize     = 8;
+      bad_width.DataWidth = 6;
+      tc.check((ul8.SizeWidth == 2) &&
+               (ul8.MaxSize == 3) &&
+               (ul1.SizeWidth == 1) &&
+               (ul1.MaxSize == 0) &&
+               (uh.MaxSize == 7) &&
+               (Cfg.MaxSize == 4),
+               "constructors: TL-UL MaxSize is the bus word, SizeWidth the smallest that fits",
+               $sformatf("UL8 %0d/%0d, UL1 %0d/%0d, UH MaxSize %0d", ul8.SizeWidth, ul8.MaxSize,
+                         ul1.SizeWidth, ul1.MaxSize, uh.MaxSize));
+      tc.check(tl_cfg_valid(ul8) &&
+               tl_cfg_valid(ul1) &&
+               tl_cfg_valid(uh) &&
+               tl_cfg_valid(Cfg) &&
+               !tl_cfg_valid(bad_ul) &&
+               !tl_cfg_valid(bad_max) &&
+               !tl_cfg_valid(bad_width),
+               "tl_cfg_valid: UL bursts, MaxSize beyond SizeWidth, odd DataWidth rejected");
+    end
 
     tc.finish();
   end

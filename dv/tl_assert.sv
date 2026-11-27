@@ -1,4 +1,5 @@
-// TileLink protocol checker for TL-UL and TL-UH. Struct-ported, so it can be bound onto a DUT.
+// TileLink protocol checker for TL-UL and TL-UH, at the level `Cfg.Level`. Struct-ported, so it can
+// be bound onto a DUT.
 //
 // Unlike AXI, a sender may drop `valid` or change a beat before it is accepted (spec §4.1). The only
 // stability rule is that control fields stay constant during a burst.
@@ -6,8 +7,7 @@
 `include "tilelink/typedef.svh"
 
 module tl_assert #(
-  parameter  tl_pkg::tl_cfg_t   Cfg   = tl_pkg::TlDefaultCfg,
-  parameter  tl_pkg::tl_level_e Level = tl_pkg::UH,
+  parameter  tl_pkg::tl_cfg_t Cfg = tl_pkg::TlDefaultCfg,
   // 1: stop on the first violation with `$error`. 0: only log it and count it in `n_violations`.
   parameter  bit  Fatal = 1'b1,
   localparam type req_t = `TL_REQ_T(Cfg),
@@ -20,6 +20,7 @@ module tl_assert #(
 );
   import tl_pkg::*;
 
+  localparam tl_level_e   Level  = Cfg.Level;
   localparam int unsigned ByteW  = Cfg.DataWidth;     // data bus width, in bytes
   localparam int unsigned NumSrc = 2 ** Cfg.MstWidth; // number of source IDs
 
@@ -58,11 +59,15 @@ module tl_assert #(
     __lbl: assert property (@(posedge clk_i) disable iff (!rst_ni) (__prop)) \
       else violation(__msg);
 
+  if (!tl_cfg_valid(Cfg)) begin : gen_cfg_err
+    $error("[tl_assert] inconsistent Cfg; build it with tl_pkg::tl_ul_cfg or tl_pkg::tl_uh_cfg");
+  end
+
   // A channel: every valid beat must be legal, accepted or not.
   `TLA(a_opcode_legal_c, a_valid |-> a_opcode_legal(tl_req_i.a.opcode, Level),
        "illegal A opcode for the configured conformance level")
-  `TLA(a_tlul_single_word, a_valid |-> ((Level != UL) || (int'(tl_req_i.a.size) <= $clog2(ByteW))),
-       "TL-UL access size exceeds a single bus word")
+  `TLA(a_size_max, a_valid |-> (int'(tl_req_i.a.size) <= Cfg.MaxSize),
+       "A size exceeds the link's MaxSize (TL-UL: one bus word)")
   `TLA(a_addr_aligned, a_valid |-> ((tl_req_i.a.address & ((1 << tl_req_i.a.size) - 1)) == 0),
        "A address is not aligned to a_size")
   `TLA(

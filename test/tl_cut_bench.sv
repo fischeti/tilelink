@@ -67,7 +67,6 @@ module tl_cut_bench #(
   // One checker per side. Fatal(0) so the test can count violations.
   tl_assert #(
     .Cfg  (Cfg),
-    .Level(UH),
     .Fatal(1'b0)
   ) i_chk_up (
     .clk_i   (clk_i),
@@ -77,7 +76,6 @@ module tl_cut_bench #(
   );
   tl_assert #(
     .Cfg  (Cfg),
-    .Level(UH),
     .Fatal(1'b0)
   ) i_chk_dn (
     .clk_i   (clk_i),
@@ -140,7 +138,6 @@ module tl_cut_bench #(
 
   tl_assert #(
     .Cfg  (Cfg),
-    .Level(UH),
     .Fatal(1'b0)
   ) i_chk_mup (
     .clk_i   (clk_i),
@@ -150,7 +147,6 @@ module tl_cut_bench #(
   );
   tl_assert #(
     .Cfg  (Cfg),
-    .Level(UH),
     .Fatal(1'b0)
   ) i_chk_mem (
     .clk_i   (clk_i),
@@ -180,10 +176,10 @@ module tl_cut_bench #(
   mailbox #(d_beat_t) d_mbx;
 
   // Random test: 4 in flight, out-of-order slave.
-  typedef tl_rand_master #(.Cfg(Cfg), .Level(UH), .TA(TA), .TT(TT), .MaxOutstanding(4)) stress_mst_t;
+  typedef tl_rand_master #(.Cfg(Cfg), .TA(TA), .TT(TT), .MaxOutstanding(4)) stress_mst_t;
   typedef tl_rand_slave #(.Cfg(Cfg), .TA(TA), .TT(TT), .MaxOutstanding(4), .OutOfOrder(1)) slave_t;
   // Memory test: 4 in flight with no overlap; a 256-byte range makes reads hit earlier writes.
-  typedef tl_rand_master #(.Cfg(Cfg), .Level(UH), .TA(TA), .TT(TT), .MemOpsOnly(1'b1),
+  typedef tl_rand_master #(.Cfg(Cfg), .TA(TA), .TT(TT), .MemOpsOnly(1'b1),
                            .AddrSpaceBytes(256), .MaxOutstanding(4), .NoAddrOverlap(1'b1)) mem_mst_t;
   typedef tl_monitor #(.Cfg(Cfg), .TA(TA), .TT(TT)) monitor_t;
   typedef tl_scoreboard #(.Cfg(Cfg)) scoreboard_t;

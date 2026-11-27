@@ -2,7 +2,7 @@
 //
 // A burst is in progress from its first accepted beat until its last. The first beat's select is
 // held in `sel_o` for the rest of it, so arbiters and routers can keep the burst on one port.
-// Single-beat messages never set `busy_o`.
+// Single-beat messages never set `busy_o`. On a link without bursts the module is empty.
 
 `include "chlotzli/registers.svh"
 
@@ -38,12 +38,13 @@ module tl_burst_lock #(
     sel_d  = sel_q;
     if (hs_i) begin
       if (left_q == '0) begin
-        left_d = cnt_t'(tl_pkg::tl_num_beats(has_data_i, int'(size_i), Cfg.DataWidth) - 1);
+        left_d = cnt_t'(tl_pkg::tl_msg_beats(Cfg, has_data_i, int'(size_i)) - 1);
         sel_d  = sel_i;
       end else begin
         left_d = left_q - 1;
       end
     end
+    if (!tl_pkg::tl_has_bursts(Cfg)) left_d = '0; // single beats: no state
   end
 
   `CHL_FF(left_q, left_d, '0)

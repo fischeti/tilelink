@@ -94,13 +94,13 @@ module tl_source_remap #(
 
   assign d_id    = mst_rsp_i.d.source;
   assign d_hs    = mst_rsp_i.d_valid && slv_req_i.d_ready;
-  assign d_beats = tl_num_beats(d_opcode_has_data(mst_rsp_i.d.opcode), int'(mst_rsp_i.d.size),
-                                Cfg.DataWidth);
+  assign d_beats = tl_msg_beats(Cfg, d_opcode_has_data(mst_rsp_i.d.opcode), int'(mst_rsp_i.d.size));
   assign d_last  = (d_cnt_q == cnt_t'(d_beats - 1));
 
   always_comb begin
     d_cnt_d = d_cnt_q;
     if (d_hs) d_cnt_d = d_last ? '0 : d_cnt_q + 1;
+    if (!tl_has_bursts(Cfg)) d_cnt_d = '0; // single beats: no state
   end
 
   // A response may finish in the cycle its request takes the ID, so the take comes first. It may

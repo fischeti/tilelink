@@ -1,8 +1,9 @@
-// Test for `tl_to_mem` in front of `mem_model`.
-//   * Random TL-UH traffic with all opcodes, 4 in flight, random grants and latencies, random D
-//     backpressure: scoreboard and checker clean, atomics denied, the credit limit and the
+// Test for `tl_to_mem` in front of `mem_model`, on a TL-UH and a TL-UL link.
+//   * Random traffic (TL-UH: all opcodes, bursts), 4 in flight, random grants and latencies, random
+//     D backpressure: scoreboard and checker clean, atomics denied, the credit limit and the
 //     descriptor FIFO limit are reached.
-//   * Ideal memory, no backpressure: an 8-beat Get and an 8-beat Put each take one beat per cycle.
+//   * TL-UH, ideal memory, no backpressure: an 8-beat Get and an 8-beat Put each take one beat per
+//     cycle.
 `include "tilelink/typedef.svh"
 `include "tilelink/assign.svh"
 
@@ -12,7 +13,12 @@ module tb_tl_to_mem;
   import tl_test_pkg::*;
   import tl_tb_pkg::tl_testcase;
 
-  localparam tl_cfg_t Cfg = '{DataWidth: 4, AddrWidth: 32, SizeWidth: 3, MstWidth: 2, SlvWidth: 1};
+  // 1: TL-UL link, single beats only. 0: TL-UH, bursts up to 8 beats, exactly `MaxSize`.
+  (* astli_sweep = "0, 1" *)
+  parameter bit Ul = 1'b0;
+
+  localparam tl_cfg_t Cfg = Ul ? tl_ul_cfg(.data_width(4), .mst_width(2)) :
+                            tl_uh_cfg(.data_width(4), .size_width(3), .mst_width(2), .max_size(5));
   `TL_TYPEDEF_ALL(tl, Cfg)
 
   localparam time         TCLK           = 10ns;
@@ -88,7 +94,6 @@ module tb_tl_to_mem;
   // Fatal(0) so the test can count violations.
   tl_assert #(
     .Cfg  (Cfg),
-    .Level(UH),
     .Fatal(1'b0)
   ) i_chk (
     .clk_i   (clk),
@@ -171,7 +176,7 @@ module tb_tl_to_mem;
   endclass
 
   // All opcodes, bursts up to 8 beats, no overlap in flight, random D backpressure.
-  typedef tl_rand_master #(.Cfg(Cfg), .Level(UH), .TA(TA), .TT(TT), .MaxBurstBeats(8),
+  typedef tl_rand_master #(.Cfg(Cfg), .TA(TA), .TT(TT), .MaxBurstBeats(8),
                            .AddrSpaceBytes(256), .MaxOutstanding(4), .NoAddrOverlap(1'b1),
                            .MaxDStall(3)) master_t;
   typedef tl_monitor #(.Cfg(Cfg), .TA(TA), .TT(TT)) monitor_t;
@@ -187,7 +192,7 @@ module tb_tl_to_mem;
   task automatic burst(input a_opcode_e op);
     automatic a_beat_t b = new;
     b.opcode  = op;
-    b.size    = 3'd5; // 32 bytes: 8 beats
+    b.size    = tl_size_t'(5); // 32 bytes: 8 beats
     b.source  = '0;
     b.address = 32'h0000_0040;
     b.mask    = '1;
@@ -202,7 +207,7 @@ module tb_tl_to_mem;
   initial begin
     automatic int unsigned n_rd0, n_wr0;
 
-    tc    = new("tb_tl_to_mem");
+    tc    = new($sformatf("tb_tl_to_mem[Ul=%0d]", Ul));
     a_mbx = new();
     d_mbx = new();
     mst   = new(bus);
@@ -230,15 +235,13 @@ module tb_tl_to_mem;
              (sb.n_msgs == NTxn) &&
              (sb.n_pending() == 0) &&
              (i_chk.n_violations == 0),
-             $sformatf("%0d random TL-UH messages -> scoreboard + checker clean", NTxn),
+             $sformatf("%0d random messages -> scoreboard + checker clean", NTxn),
              $sformatf("%0d errors, %0d violations", sb.n_errors, i_chk.n_violations));
     tc.check((n_op[Get] > 0) &&
              (n_op[PutFullData] > 0) &&
              (n_op[PutPartialData] > 0) &&
-             (n_op[ArithmeticData] > 0) &&
-             (n_op[LogicalData] > 0) &&
-             (n_op[Intent] > 0),
-             "every opcode sent",
+             (Ul || ((n_op[ArithmeticData] > 0) && (n_op[LogicalData] > 0) && (n_op[Intent] > 0))),
+             "every opcode of the level sent",
              $sformatf("Get %0d, PutFull %0d, PutPartial %0d, Arith %0d, Logic %0d, Intent %0d",
                        n_op[Get], n_op[PutFullData], n_op[PutPartialData], n_op[ArithmeticData],
                        n_op[LogicalData], n_op[Intent]));
@@ -248,24 +251,26 @@ module tb_tl_to_mem;
              $sformatf("%0d/%0d cycles at the limits, %0d in flight at most", n_at_limit,
                        n_desc_full, max_in_flight));
 
-    // ---- throughput: ideal memory, no backpressure ----
-    ideal           = 1'b1;
-    mst.max_d_stall = 0;
-    n_rd0           = n_rd;
-    n_wr0           = n_wr;
-    burst(Get);
-    tc.check((n_d_probe == 8) && (d_last - d_first == 7) && (n_rd - n_rd0 == 8),
-             "8-beat Get, ideal memory -> 8 reads, one D beat per cycle",
-             $sformatf("%0d D beats in %0d cycles, %0d reads", n_d_probe, d_last - d_first + 1,
-                       n_rd - n_rd0));
-    burst(PutFullData);
-    tc.check((n_a_probe == 8) && (a_last - a_first == 7) && (n_wr - n_wr0 == 8),
-             "8-beat Put, ideal memory -> 8 writes, one A beat per cycle",
-             $sformatf("%0d A beats in %0d cycles, %0d writes", n_a_probe, a_last - a_first + 1,
-                       n_wr - n_wr0));
-    tc.check((sb.n_errors == 0) && (i_chk.n_violations == 0),
-             "bursts -> scoreboard + checker clean",
-             $sformatf("%0d errors, %0d violations", sb.n_errors, i_chk.n_violations));
+    if (!Ul) begin
+      // ---- throughput: ideal memory, no backpressure ----
+      ideal           = 1'b1;
+      mst.max_d_stall = 0;
+      n_rd0           = n_rd;
+      n_wr0           = n_wr;
+      burst(Get);
+      tc.check((n_d_probe == 8) && (d_last - d_first == 7) && (n_rd - n_rd0 == 8),
+               "8-beat Get, ideal memory -> 8 reads, one D beat per cycle",
+               $sformatf("%0d D beats in %0d cycles, %0d reads", n_d_probe, d_last - d_first + 1,
+                         n_rd - n_rd0));
+      burst(PutFullData);
+      tc.check((n_a_probe == 8) && (a_last - a_first == 7) && (n_wr - n_wr0 == 8),
+               "8-beat Put, ideal memory -> 8 writes, one A beat per cycle",
+               $sformatf("%0d A beats in %0d cycles, %0d writes", n_a_probe, a_last - a_first + 1,
+                         n_wr - n_wr0));
+      tc.check((sb.n_errors == 0) && (i_chk.n_violations == 0),
+               "bursts -> scoreboard + checker clean",
+               $sformatf("%0d errors, %0d violations", sb.n_errors, i_chk.n_violations));
+    end
 
     tc.finish();
   end

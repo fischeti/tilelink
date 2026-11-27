@@ -6,7 +6,8 @@ How the TileLink IP in this repo is verified.
 
 TL-UL and TL-UH: opcodes `Get`, `PutFullData`, `PutPartialData`, `ArithmeticData`, `LogicalData`,
 `Intent` on A, and `AccessAck`, `AccessAckData`, `HintAck` on D. TL-C (channels B, C, E) is out of
-scope. The checker and the random master take the conformance level as a parameter.
+scope. The checker and the random master take the conformance level and the largest message from
+`Cfg.Level` and `Cfg.MaxSize`.
 
 ## Principles
 
@@ -45,7 +46,7 @@ The only stability rule is that control fields stay constant during a burst (`a_
 `d_burst_const`).
 
 A channel:
-- opcode legal for the level; TL-UL allows only single-beat accesses
+- opcode legal for the level; size at most `Cfg.MaxSize` (TL-UL: one bus word)
 - address aligned to `2**size`
 - mask is exactly the active byte lanes; for `PutPartialData` a subset of them
 - `corrupt` only on opcodes that carry data
@@ -60,13 +61,16 @@ D channel:
 
 Reset: no `valid` during reset.
 
+Config: a `Cfg` that `tl_cfg_valid` rejects stops elaboration.
+
 Not checked yet: `param` values.
 
 ### DV package
 
 - `tl_driver` drives one side of a `virtual tl_if`, or watches it. Outputs change `TA` after the
   clock edge, inputs are sampled at `TT`.
-- `tl_rand_master` sends legal random requests. Each takes a free source ID, so `MaxOutstanding`
+- `tl_rand_master` sends legal random requests for the link's level, at most `MaxBurstBeats` and
+  `Cfg.MaxSize`. Each takes a free source ID, so `MaxOutstanding`
   requests can be in flight. Responses may come in any order. With `NoAddrOverlap`, no two
   requests in flight touch the same bytes. `AddrBase` and `AddrSpaceBytes` set its address window,
   and `MaxDStall` holds `d_ready` low for random cycles.
@@ -127,7 +131,8 @@ astli test --exact 'tb_tl_xbar[NumCuts=1]' --seed 7 --nocapture  # one run, with
 
 Every `tb_*` module is marked `(* astli_test *)`, so `astli test` finds it without a list.
 `tb_tl_cut` and `tb_tl_xbar` sweep `NumCuts` with `astli_sweep`, one point per value, such as
-`tb_tl_cut[NumCuts=3]`. A run's seed comes from its point name, or from `--seed` or `--seeds`, and
+`tb_tl_cut[NumCuts=3]`. Several sweeps in one test give one point per combination, e.g.
+`tb_tl_xbar[NumCuts=1,Ul=1]`; `Ul=1` runs the test on TL-UL links. A run's seed comes from its point name, or from `--seed` or `--seeds`, and
 reaches `$urandom` through `+verilator+seed`, so the testbenches set no seed of their own. A failure
 prints the command that repeats it.
 
@@ -142,18 +147,18 @@ reports them through `tl_tb_pkg::tl_testcase`. A timeout is a failure. To let er
 
 | Testbench | Checks |
 |---|---|
-| `tb_tl_assert` | The checker accepts legal traffic and flags each kind of violation |
+| `tb_tl_assert` | The checker accepts legal traffic and flags each kind of violation; the config constructors and `tl_cfg_valid` |
 | `tb_tl_driver` | Random master and slave produce legal traffic with 4 in flight, out of order |
 | `tb_tl_scoreboard` | Scoreboard and `tl_sim_mem` agree with 4 requests in flight, answered out of order, and catch a corrupted read |
 | `tb_tl_cut` | `tl_cut` with 0, 1 and 3 cuts (one point each) loses no beats, keeps data intact, and adds exactly `NumCuts` cycles per channel |
-| `tb_tl_err_slv` | `tl_err_slv` denies every request, marks data beats corrupt, and sends the right number of beats per burst |
-| `tb_tl_demux` | `tl_demux` with three memories and an error slave: data correct, every port used, select held during A bursts, D bursts not interleaved |
-| `tb_tl_mux` | `tl_mux` with four masters on one memory: data correct per port, responses back on the right port, A bursts not interleaved |
-| `tb_tl_xbar` | `tl_xbar` 3x3 with 0 and 1 cuts per link (one point each): data correct, every master reaches every memory, unmapped requests denied or sent to the default port, latency `NumCuts` |
-| `tb_tl_source_remap` | `tl_source_remap` with 1, 3 and 8 IDs (one point each), behind a 4-port `tl_mux` on an out-of-order memory: data correct per port, at most `NumIds` in flight and A stalls when all are taken. A second remapper on `tl_comb_slave` gets responses in the cycle of the first A beat, and Put bursts acked before their last beat |
+| `tb_tl_err_slv` | `tl_err_slv` on TL-UH (bursts up to exactly `MaxSize`) and TL-UL: denies every request, marks data beats corrupt, and sends the right number of beats per message |
+| `tb_tl_demux` | `tl_demux` on TL-UH and TL-UL, with three memories and an error slave: data correct, every port used, select held during A bursts, D bursts not interleaved |
+| `tb_tl_mux` | `tl_mux` on TL-UH and TL-UL, with four masters on one memory: data correct per port, responses back on the right port, A bursts not interleaved |
+| `tb_tl_xbar` | `tl_xbar` 3x3 with 0 and 1 cuts per link, on TL-UH and TL-UL (one point each): data correct, every master reaches every memory, unmapped requests denied or sent to the default port, latency `NumCuts` |
+| `tb_tl_source_remap` | `tl_source_remap` with 1, 3 and 8 IDs, on TL-UH and TL-UL (one point each), behind a 4-port `tl_mux` on an out-of-order memory: data correct per port, at most `NumIds` in flight and A stalls when all are taken. A second remapper on `tl_comb_slave` gets responses in the cycle of the first A beat, and (TL-UH) Put bursts acked before their last beat |
 | `tb_tl_fifo` | `tl_fifo` with depth 0, 1 and 4 (one point each) on a memory that holds two requests: data correct, each FIFO fills to exactly its depth, latency 1 per channel (0 for wires) |
 | `tb_tl_cdc` | `tl_cdc` with the manager clock at 3.1, 10.3 and 27 ns against 10 ns (one point each): data correct, checkers silent in both domains, no beat lost |
-| `tb_tl_to_mem` | `tl_to_mem` on `mem_model`: data correct for all opcodes, atomics denied, credit and descriptor limits reached, one beat per cycle with an ideal memory |
+| `tb_tl_to_mem` | `tl_to_mem` on `mem_model`, on TL-UH (bursts up to exactly `MaxSize`) and TL-UL: data correct for all opcodes of the level, atomics denied, credit and descriptor limits reached, one beat per cycle with an ideal memory |
 
 These were checked by breaking the DUT or the VIP. `tb_tl_cut`: bypassing the cuts fails the latency
 check, and flipping a data bit fails the scoreboard. `tb_tl_err_slv`: clearing `denied` or `corrupt`,
@@ -170,7 +175,12 @@ when all IDs are taken, not holding the ID during an A burst, freeing it on the 
 freeing it before taking it in the same cycle, reading the table for a response that arrives with
 its request, or ignoring the ID when reading the table each fails. `tb_tl_fifo`: wires on D, one
 entry too many on A, or a D FIFO that drops beats each fails. `tb_tl_cdc`: clocking either side of
-a FIFO from the wrong domain, or a D FIFO that drops beats, each fails.
+a FIFO from the wrong domain, or a D FIFO that drops beats, each fails. Beat counters one bit
+narrower than `MaxSize` needs fail `tb_tl_err_slv` and `tb_tl_to_mem`, and treating TL-UH links as
+single-beat fails every module with burst logic. A random master that ignores `MaxSize` fails the
+TL-UL points through the checkers, and a checker that bounds the size by `SizeWidth` instead fails
+`tb_tl_assert`. Dropping the single-beat tie-offs changes no behaviour, only area; no synthesis
+tool is installed to check it.
 
 ## Open items
 
