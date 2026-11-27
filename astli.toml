@@ -1,6 +1,6 @@
 [package]
 name = "tilelink"
-sources = ["rtl", "include", "checks", "vip", "test"]
+sources = ["rtl", "include"]
 include-dirs = ["include"]
 dev = ["test/**"]
 default-top = "tb_tl_cut"
