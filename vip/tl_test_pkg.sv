@@ -342,8 +342,14 @@ package tl_test_pkg;
       if (max_size > Cfg.MaxSize) max_size = Cfg.MaxSize;
       size = size_t'($urandom_range(0, max_size));
 
-      b.opcode  = op;
-      b.param   = '0;
+      b.opcode = op;
+      // Arithmetic: MIN..ADD, logical: XOR..SWAP, Intent: prefetch read or write.
+      case (op)
+        ArithmeticData: b.param = 3'($urandom_range(0, 4));
+        LogicalData: b.param = 3'($urandom_range(0, 3));
+        Intent: b.param = 3'($urandom_range(0, 1));
+        default: b.param = '0;
+      endcase
       b.size    = size;
       b.source  = '0; // set later from the source pool
       // Limit to the address range, then align to the size.
@@ -353,7 +359,7 @@ package tl_test_pkg;
       b.address = b.address & ~((addr_t'(1) << size) - 1);
       b.mask    = (op == PutPartialData) ? (nat_mask(size, b.address) & mask_t'($urandom)) :
                   nat_mask(size, b.address);
-      b.data    = $urandom;
+      for (int unsigned l = 0; l < Cfg.DataWidth; l++) b.data[8*l +: 8] = 8'($urandom);
       // Roll 1..100, so 0% never sets it.
       b.corrupt = a_opcode_has_data(op) && ($urandom_range(1, 100) <= CorruptPct);
       return b;
@@ -578,8 +584,9 @@ package tl_test_pkg;
   /// in any order. A request for which `expect_denied()` is true must be denied and has no effect;
   /// override it in a subclass, e.g. for unmapped addresses.
   ///
-  /// Supports Get, PutFullData and PutPartialData only. Writes take effect when the request is
-  /// accepted, so no read may overlap a write in flight: use `tl_rand_master` with `NoAddrOverlap`.
+  /// Supports every TL-UH opcode. Writes and atomics take effect when the request is accepted, so no
+  /// read may overlap a write in flight: use `tl_rand_master` with `NoAddrOverlap`. An atomic must
+  /// return the data from before its own write; an Intent has no effect.
   class tl_scoreboard #(parameter tl_cfg_t Cfg = TlDefaultCfg);
     `TL_TYPEDEF_FIELDS_ANON_T(Cfg)
     typedef tl_a_beat #(.Cfg(Cfg)) a_beat_t;
@@ -593,8 +600,9 @@ package tl_test_pkg;
 
     // Requests waiting for their response, by source, and their sources in request order.
     bit          pend[NumSrc];
-    a_beat_t     pend_a[NumSrc];    // first A beat
-    bit          pend_deny[NumSrc]; // the response must be denied
+    a_beat_t     pend_a[NumSrc];          // first A beat
+    bit          pend_deny[NumSrc];       // the response must be denied
+    logic [7:0]  pend_old[NumSrc][ByteW]; // an atomic's bytes before its write, by byte lane
     int unsigned order_q[$];
 
     // The testbench turns these counts into pass/fail.
@@ -650,6 +658,40 @@ package tl_test_pkg;
       ) if (b.mask[l]) gmem[base+idx*ByteW+l] = b.data[8*l +: 8];
     endfunction
 
+    /// Apply a single-beat atomic to memory and keep the old bytes for its response. The operand is
+    /// the `2**size` bytes from the access's first lane, least significant first.
+    function automatic void apply_atomic(input a_beat_t a);
+      int unsigned   off = a.address % ByteW;
+      int unsigned   n = 1 << a.size;
+      addr_t         base = a.address & ~addr_t'(ByteW - 1);
+      logic [1023:0] x = '0, y = '0, r;
+      int unsigned   top = 8 * n - 1;
+      for (int unsigned l = 0; l < ByteW; l++) pend_old[a.source][l] = rd(base + l);
+      for (int unsigned i = 0; i < n; i++) begin
+        x[8*i +: 8] = a.data[8*(off+i) +: 8];
+        y[8*i +: 8] = rd(base + off + i);
+      end
+      if (a.opcode == LogicalData) begin
+        case (a.param)
+          LogicXor: r = x ^ y;
+          LogicOr: r = x | y;
+          LogicAnd: r = x & y;
+          default: r = x;
+        endcase
+      end else begin
+        // Signed: compare with the sign bits flipped, which orders two's complement as unsigned.
+        logic [1023:0] xs = x ^ (1024'(1) << top), ys = y ^ (1024'(1) << top);
+        case (a.param)
+          ArithMin: r = (xs < ys) ? x : y;
+          ArithMax: r = (xs > ys) ? x : y;
+          ArithMinU: r = (x < y) ? x : y;
+          ArithMaxU: r = (x > y) ? x : y;
+          default: r = x + y;
+        endcase
+      end
+      for (int unsigned i = 0; i < n; i++) gmem[base+off+i] = r[8*i +: 8];
+    endfunction
+
     /// Check one D beat against the expected response.
     function automatic void check_d_beat(
       input a_beat_t     a0,
@@ -669,11 +711,12 @@ package tl_test_pkg;
       if (deny && d_opcode_has_data(dop) && (d.corrupt !== 1'b1)) begin
         error($sformatf("src %0d beat %0d: denied data beat is not corrupt", a0.source, idx));
       end
-      // Reads: compare only the requested byte lanes.
+      // Reads: compare only the requested byte lanes. An atomic returns the bytes from before it.
       if (d_opcode_has_data(dop) && !deny) begin
         mask_t am = nat_mask(a0.size, a0.address);
         for (int unsigned l = 0; l < ByteW; l++) if (am[l]) begin
-          logic [7:0] exp = rd(base + idx * ByteW + l);
+          logic [7:0] exp = a_opcode_is_atomic(a0.opcode) ? pend_old[a0.source][l] :
+                            rd(base + idx * ByteW + l);
           if (d.data[8*l +: 8] !== exp) begin
             error($sformatf("src %0d beat %0d lane %0d: read 0x%02x != expected 0x%02x", a0.source,
                             idx, l, d.data[8*l +: 8], exp));
@@ -697,8 +740,12 @@ package tl_test_pkg;
         pend_a[src]    = a0;
         pend_deny[src] = expect_denied(a0);
         order_q.push_back(src);
-        // A denied request has no effect (§4.4).
-        if (!pend_deny[src]) apply_write_beat(a0.opcode, base, 0, a0);
+        // A denied request has no effect (§4.4). Atomics are checked as single beats.
+        if (a_opcode_is_atomic(a0.opcode)) begin
+          if (!pend_deny[src] &&
+              (a_nb > 1)) error($sformatf("src %0d: multi-beat atomics are not supported", src));
+          if (!pend_deny[src]) apply_atomic(a0);
+        end else if (!pend_deny[src]) apply_write_beat(a0.opcode, base, 0, a0);
         // Beats of different messages do not interleave, so the next beats belong to this one.
         for (int unsigned i = 1; i < a_nb; i++) begin
           a_beat_t ai;

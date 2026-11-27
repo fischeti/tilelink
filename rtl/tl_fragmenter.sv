@@ -139,7 +139,7 @@ module tl_fragmenter #(
                        };
     assign msg_put   = a_opcode_has_data(msg.op);
     assign msg_get   = (msg.op == Get);
-    assign msg_deny  = (msg.op == ArithmeticData) || (msg.op == LogicalData);
+    assign msg_deny  = a_opcode_is_atomic(msg.op);
     // Sizes above `Cfg.MaxSize` are illegal; clamp them to keep the shift in range.
     assign msg_bytes = bytes_t'(1) <<
                        ((int'(msg.size) > Cfg.MaxSize) ? Cfg.MaxSize : int'(msg.size));

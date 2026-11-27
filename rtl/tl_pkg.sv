@@ -43,6 +43,28 @@ package tl_pkg;
     HintAck       = 3'd2
   } d_opcode_e;
 
+  /// `a_param` of `ArithmeticData` (§8.2.1).
+  typedef enum logic [2:0] {
+    ArithMin  = 3'd0, // signed minimum
+    ArithMax  = 3'd1, // signed maximum
+    ArithMinU = 3'd2, // unsigned minimum
+    ArithMaxU = 3'd3, // unsigned maximum
+    ArithAdd  = 3'd4
+  } arith_param_e;
+
+  /// `a_param` of `LogicalData` (§8.2.2).
+  typedef enum logic [2:0] {
+    LogicXor  = 3'd0,
+    LogicOr   = 3'd1,
+    LogicAnd  = 3'd2,
+    LogicSwap = 3'd3
+  } logic_param_e;
+
+  /// True if the A-channel opcode is an atomic.
+  function automatic logic a_opcode_is_atomic(a_opcode_e op);
+    return (op == ArithmeticData) || (op == LogicalData);
+  endfunction
+
   /// True if the A-channel opcode carries a data payload.
   function automatic logic a_opcode_has_data(a_opcode_e op);
     return (op == PutFullData) ||
@@ -154,6 +176,13 @@ package tl_pkg;
   function automatic tl_cfg_t tl_fragmenter_cfg(input tl_cfg_t cfg, input int unsigned max_size);
     tl_cfg_t c = cfg;
     c.MaxSize = max_size;
+    return c;
+  endfunction
+
+  /// Config of the manager port of a `tl_atomics`: TL-UL, since atomics and hints end there.
+  function automatic tl_cfg_t tl_atomics_cfg(input tl_cfg_t cfg);
+    tl_cfg_t c = cfg;
+    c.Level = UL;
     return c;
   endfunction
 

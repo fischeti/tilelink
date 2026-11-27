@@ -185,7 +185,7 @@ module tl_to_mem #(
   logic      d_deny, d_hs;
 
   assign d_op   = a_to_d_opcode(desc.op);
-  assign d_deny = (desc.op == ArithmeticData) || (desc.op == LogicalData);
+  assign d_deny = a_opcode_is_atomic(desc.op);
   assign d_last = is_put(desc.op) ? accesses_m1(desc.op, desc.size) :
                   cnt_t'(tl_msg_beats(Cfg, d_opcode_has_data(d_op), int'(desc.size)) - 1);
   assign d_hs   = slv_rsp_o.d_valid && slv_req_i.d_ready;
