@@ -27,7 +27,7 @@ scope. The checker and the random master take the conformance level and the larg
 | Layer | File | What it does |
 |---|---|---|
 | Checker | `checks/tl_assert.sv` | Protocol checker with struct ports, for binding onto a DUT |
-| Bound checkers | `checks/tl_assert_bind.sv` | Binds `tl_assert` onto every port of `tl_cut`, `tl_err_slv`, `tl_to_mem`, `tl_demux`, `tl_mux`, `tl_source_remap`, `tl_fifo`, `tl_cdc` and `tl_fragmenter` (array ports through `checks/tl_assert_ports.sv`) |
+| Bound checkers | `checks/tl_assert_bind.sv` | Binds `tl_assert` onto every port of `tl_cut`, `tl_err_slv`, `tl_to_mem`, `tl_demux`, `tl_mux`, `tl_source_remap`, `tl_fifo`, `tl_cdc`, `tl_fragmenter` and `tl_atomics` (array ports through `checks/tl_assert_ports.sv`) |
 | DV package | `vip/tl_test_pkg.sv` | Beat classes, driver, random master and slave, monitor, scoreboard |
 | Memory model | `vip/tl_sim_mem.sv` | Memory slave for end-to-end data checks; several requests, optionally out of order |
 | TB interface | `vip/tl_if.sv` | `tl_if` interface for the class-based driver |
@@ -81,14 +81,16 @@ Not checked yet: `param` values.
 - `tl_driver` drives one side of a `virtual tl_if`, or watches it. Outputs change `TA` after the
   clock edge, inputs are sampled at `TT`.
 - `tl_rand_master` sends legal random requests for the link's level, at most `MaxBurstBeats` and
-  `Cfg.MaxSize`. Each takes a free source ID, so `MaxOutstanding`
+  `Cfg.MaxSize`, with random atomic and hint parameters and data on every byte lane. Each takes a
+  free source ID, so `MaxOutstanding`
   requests can be in flight. Responses may come in any order. With `NoAddrOverlap`, no two
   requests in flight touch the same bytes. `AddrBase` and `AddrSpaceBytes` set its address window,
   and `MaxDStall` holds `d_ready` low for random cycles.
 - `tl_rand_slave` answers in order or, with `OutOfOrder`, in random order, with random stalls and
   `denied` responses.
 - `tl_monitor` sends accepted beats to mailboxes. `tl_scoreboard` keeps its own copy of memory and
-  checks every response, matched to its request by source. It supports Get/Put only. A subclass
+  checks every response, matched to its request by source. It supports every TL-UH opcode;
+  atomics must be single-beat and return the data from before their write. A subclass
   can override `expect_denied()`, e.g. to expect denied responses for unmapped addresses.
 - `tl_sim_mem` holds up to `MaxOutstanding` requests and, with `OutOfOrder`, answers them in random
   order after up to `MaxStall` cycles.
@@ -119,7 +121,7 @@ astli.toml         package, `checks` and `vip` features, build profiles
 include/tilelink/  typedef.svh, assign.svh
 rtl/               tl_pkg.sv, tl_cut.sv, tl_err_slv.sv, tl_demux.sv, tl_mux.sv, tl_xbar.sv,
                    tl_to_mem.sv, tl_source_remap.sv, tl_fifo.sv, tl_cdc.sv, tl_fragmenter.sv,
-                   tl_burst_lock.sv (burst tracking for the demux and mux)
+                   tl_atomics.sv, tl_burst_lock.sv (burst tracking for the demux and mux)
 checks/            protocol checkers and binds (feature `checks`)
 vip/               reusable testbench pieces (feature `vip`)
 test/              this repo's testbenches (`dev`, not exported)
@@ -171,6 +173,7 @@ builds only): a run that exceeds its `MaxCycles` fails. To let error phases run,
 | `tb_tl_fifo` | `tl_fifo` with depth 0, 1 and 4 (one point each) on a memory that holds two requests: data correct, each FIFO fills to exactly its depth, latency 1 per channel (0 for wires) |
 | `tb_tl_cdc` | `tl_cdc` with the manager clock at 3.1, 10.3 and 27 ns against 10 ns (one point each): data correct, checkers silent in both domains, no beat lost |
 | `tb_tl_fragmenter` | `tl_fragmenter` splitting 32-byte bursts to 4 and 8 bytes, and as wires (one point each). On an out-of-order memory: data correct, every message the right number of fragments. On a slave that denies 20% of responses: a response is denied or corrupt exactly if a fragment was. On `tl_comb_slave`: same-cycle responses and early Put acks. A 32-byte Get, Put and Intent each take `2**(5 - MaxSize)` fragments and one response; a 32-byte atomic gets 8 denied, corrupt beats and never reaches the slave |
+| `tb_tl_atomics` | `tl_atomics` on 4- and 8-byte buses (one point each) in front of an out-of-order memory: random traffic with every opcode and parameter, every atomic's old value and effect checked by the scoreboard, only Get and Put on the TL-UL side, nothing else at the memory during an atomic. Behind a second adapter, `tl_err_slv`: everything denied except the local HintAcks, and no Put after a denied Get. Directed: signed and unsigned MIN/MAX, and an add that must not carry across byte lanes |
 | `tb_tl_to_mem` | `tl_to_mem` on `mem_model`, on TL-UH (bursts up to exactly `MaxSize`) and TL-UL: data correct for all opcodes of the level, atomics denied, credit and descriptor limits reached, one beat per cycle with an ideal memory |
 
 These were checked by breaking the DUT or the VIP. `tb_tl_cut`: bypassing the cuts fails the latency
@@ -192,7 +195,10 @@ a FIFO from the wrong domain, or a D FIFO that drops beats, each fails. `tb_tl_f
 waiting for the previous fragment or for earlier requests, a missing address offset, not restoring
 the response size, not merging acks, dropping an earlier fragment's denial, a Get's `denied`
 changing mid-burst, treating D as the split message's before its first fragment may go, or
-forwarding or not marking corrupt an oversized atomic each fails. Beat counters one bit
+forwarding or not marking corrupt an oversized atomic each fails. `tb_tl_atomics`: a wrong ALU
+operation, an unsigned compare for MIN, operands not aligned to the top of the word, returning the
+new value, skipping the Put, writing after a denied Get, a denied response without `corrupt`,
+forwarding Intent, or not waiting for earlier requests before an atomic each fails. Beat counters one bit
 narrower than `MaxSize` needs fail `tb_tl_err_slv` and `tb_tl_to_mem`, and treating TL-UH links as
 single-beat fails every module with burst logic. A random master that ignores `MaxSize` fails the
 TL-UL points through the checkers, and a checker that bounds the size by `SizeWidth` instead fails
@@ -203,7 +209,7 @@ tool is installed to check it.
 
 - Check `param` values in `tl_assert`.
 - Functional coverage, e.g. counters in the monitor.
-- Scoreboard support for atomics and `Intent`.
+- Scoreboard support for multi-beat atomics.
 - X checks: run with `--x-assign unique --x-initial unique`.
 - Formal checks of the pure SVA rules.
 

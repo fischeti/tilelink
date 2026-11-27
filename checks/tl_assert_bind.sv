@@ -145,4 +145,21 @@ bind tl_fragmenter tl_assert #(
   .tl_rsp_i(mst_rsp_i)
 );
 
+bind tl_atomics tl_assert #(
+  .Cfg(Cfg)
+) i_tl_assert_slv (
+  .clk_i   (clk_i),
+  .rst_ni  (rst_ni),
+  .tl_req_i(slv_req_i),
+  .tl_rsp_i(slv_rsp_o)
+);
+bind tl_atomics tl_assert #(
+  .Cfg(MstCfg)
+) i_tl_assert_mst (
+  .clk_i   (clk_i),
+  .rst_ni  (rst_ni),
+  .tl_req_i(mst_req_o),
+  .tl_rsp_i(mst_rsp_i)
+);
+
 `endif // TL_ASSERT_NO_BIND

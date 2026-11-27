@@ -30,6 +30,7 @@ Verification status lives in [verification.md](verification.md).
 | `tl_fifo` | FIFO of `ADepth` beats on A and `DDepth` on D; 0 is wires |
 | `tl_cdc` | Clock-domain crossing, one gray-code FIFO of `Depth` beats per channel |
 | `tl_fragmenter` | Splits Get, Put and Intent above `MaxSize` into aligned fragments, one in flight, and merges the responses; denies atomics above `MaxSize`. A round trip per fragment: for TL-UL or small-burst slaves, not bandwidth |
+| `tl_atomics` | Single-beat links: turns atomics into Get, ALU and Put and answers Intent, for a TL-UL slave. TL-UH to TL-UL is `tl_fragmenter` (`MaxSize` = bus word), then `tl_atomics` |
 
 ## Planned
 
@@ -43,5 +44,3 @@ Verification status lives in [verification.md](verification.md).
 ### Adapters
 
 - **`tl_width_conv`**: up- and downsizer between data widths.
-- **`tl_atomics`**: turns `ArithmeticData`/`LogicalData` into Get and Put for slaves without
-  atomics.
