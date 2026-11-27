@@ -24,7 +24,7 @@ scope. The checker and the random master take the conformance level as a paramet
 | Layer | File | What it does |
 |---|---|---|
 | Checker | `dv/tl_assert.sv` | Protocol checker with struct ports, for binding onto a DUT |
-| Bound checkers | `dv/tl_assert_bind.sv` | Binds `tl_assert` onto every port of `tl_cut`, `tl_err_slv`, `tl_to_mem`, `tl_demux`, `tl_mux` and `tl_source_remap` (array ports through `dv/tl_assert_ports.sv`) |
+| Bound checkers | `dv/tl_assert_bind.sv` | Binds `tl_assert` onto every port of `tl_cut`, `tl_err_slv`, `tl_to_mem`, `tl_demux`, `tl_mux`, `tl_source_remap`, `tl_fifo` and `tl_cdc` (array ports through `dv/tl_assert_ports.sv`) |
 | DV package | `dv/tl_test_pkg.sv` | Beat classes, driver, random master and slave, monitor, scoreboard |
 | Memory model | `dv/tl_sim_mem.sv` | Memory slave for end-to-end data checks; several requests, optionally out of order |
 | TB interface | `dv/tl_if.sv` | `tl_if` interface for the class-based driver |
@@ -100,7 +100,7 @@ use `NoAddrOverlap`. Without it, the scoreboard fails as soon as a cut sits in f
 astli.toml         package, `vip` feature, build profiles
 include/tilelink/  typedef.svh, assign.svh
 rtl/               tl_pkg.sv, tl_cut.sv, tl_err_slv.sv, tl_demux.sv, tl_mux.sv, tl_xbar.sv,
-                   tl_to_mem.sv, tl_source_remap.sv,
+                   tl_to_mem.sv, tl_source_remap.sv, tl_fifo.sv, tl_cdc.sv,
                    tl_burst_lock.sv (burst tracking for the demux and mux)
 dv/                reusable VIP (feature `vip`)
 test/              this repo's testbenches (`dev`, not exported)
@@ -151,6 +151,8 @@ reports them through `tl_tb_pkg::tl_testcase`. A timeout is a failure. To let er
 | `tb_tl_mux` | `tl_mux` with four masters on one memory: data correct per port, responses back on the right port, A bursts not interleaved |
 | `tb_tl_xbar` | `tl_xbar` 3x3 with 0 and 1 cuts per link (one point each): data correct, every master reaches every memory, unmapped requests denied or sent to the default port, latency `NumCuts` |
 | `tb_tl_source_remap` | `tl_source_remap` with 1, 3 and 8 IDs (one point each), behind a 4-port `tl_mux` on an out-of-order memory: data correct per port, at most `NumIds` in flight and A stalls when all are taken. A second remapper on `tl_comb_slave` gets responses in the cycle of the first A beat, and Put bursts acked before their last beat |
+| `tb_tl_fifo` | `tl_fifo` with depth 0, 1 and 4 (one point each) on a memory that holds two requests: data correct, each FIFO fills to exactly its depth, latency 1 per channel (0 for wires) |
+| `tb_tl_cdc` | `tl_cdc` with the manager clock at 3.1, 10.3 and 27 ns against 10 ns (one point each): data correct, checkers silent in both domains, no beat lost |
 | `tb_tl_to_mem` | `tl_to_mem` on `mem_model`: data correct for all opcodes, atomics denied, credit and descriptor limits reached, one beat per cycle with an ideal memory |
 
 These were checked by breaking the DUT or the VIP. `tb_tl_cut`: bypassing the cuts fails the latency
@@ -166,7 +168,9 @@ each fails. `tb_tl_to_mem`: dropping the beat offset from the address, the credi
 per Get beat, or the descriptor FIFO's full check each fails. `tb_tl_source_remap`: not stalling
 when all IDs are taken, not holding the ID during an A burst, freeing it on the first D beat,
 freeing it before taking it in the same cycle, reading the table for a response that arrives with
-its request, or ignoring the ID when reading the table each fails.
+its request, or ignoring the ID when reading the table each fails. `tb_tl_fifo`: wires on D, one
+entry too many on A, or a D FIFO that drops beats each fails. `tb_tl_cdc`: clocking either side of
+a FIFO from the wrong domain, or a D FIFO that drops beats, each fails.
 
 ## Open items
 
