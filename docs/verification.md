@@ -42,8 +42,7 @@ tilelink = { git = "...", features = ["checks"] }
 tilelink = { git = "...", features = ["checks", "vip"] }
 ```
 
-`vip` does not need `checks`, but its testbenches usually do. astli 0.7.0 has no way for one
-feature to enable another.
+`vip` does not need `checks`, so a simulation can use the agents without the bound checkers.
 
 The bind file checks every link inside the RTL, e.g. the 18 links between demuxes, cuts and muxes
 in a 3x3 `tl_xbar`. astli includes it whenever a bound module is in the design. Bound checkers keep
