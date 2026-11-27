@@ -26,14 +26,24 @@ scope. The checker and the random master take the conformance level and the larg
 
 | Layer | File | What it does |
 |---|---|---|
-| Checker | `dv/tl_assert.sv` | Protocol checker with struct ports, for binding onto a DUT |
-| Bound checkers | `dv/tl_assert_bind.sv` | Binds `tl_assert` onto every port of `tl_cut`, `tl_err_slv`, `tl_to_mem`, `tl_demux`, `tl_mux`, `tl_source_remap`, `tl_fifo` and `tl_cdc` (array ports through `dv/tl_assert_ports.sv`) |
-| DV package | `dv/tl_test_pkg.sv` | Beat classes, driver, random master and slave, monitor, scoreboard |
-| Memory model | `dv/tl_sim_mem.sv` | Memory slave for end-to-end data checks; several requests, optionally out of order |
-| TB interface | `dv/tl_if.sv` | `tl_if` interface for the class-based driver |
+| Checker | `checks/tl_assert.sv` | Protocol checker with struct ports, for binding onto a DUT |
+| Bound checkers | `checks/tl_assert_bind.sv` | Binds `tl_assert` onto every port of `tl_cut`, `tl_err_slv`, `tl_to_mem`, `tl_demux`, `tl_mux`, `tl_source_remap`, `tl_fifo` and `tl_cdc` (array ports through `checks/tl_assert_ports.sv`) |
+| DV package | `vip/tl_test_pkg.sv` | Beat classes, driver, random master and slave, monitor, scoreboard |
+| Memory model | `vip/tl_sim_mem.sv` | Memory slave for end-to-end data checks; several requests, optionally out of order |
+| TB interface | `vip/tl_if.sv` | `tl_if` interface for the class-based driver |
+| Same-cycle slave | `vip/tl_comb_slave.sv` | Answers in the cycle of the first A beat; a Put burst gets its AccessAck before its last beat |
 
-The files in `dv/` belong to the `vip` feature. A downstream package gets them with
-`astli add <url> --features vip`.
+`checks/` is the `checks` feature and `vip/` the `vip` feature; both are simulation only. A
+downstream package takes the checkers alone, e.g. for a system simulation, or both to write
+TileLink testbenches:
+
+```toml
+tilelink = { git = "...", features = ["checks"] }
+tilelink = { git = "...", features = ["checks", "vip"] }
+```
+
+`vip` does not need `checks`, but its testbenches usually do. astli 0.7.0 has no way for one
+feature to enable another.
 
 The bind file checks every link inside the RTL, e.g. the 18 links between demuxes, cuts and muxes
 in a 3x3 `tl_xbar`. astli includes it whenever a bound module is in the design. Bound checkers keep
@@ -106,17 +116,17 @@ use `NoAddrOverlap`. Without it, the scoreboard fails as soon as a cut sits in f
 ## Repo layout
 
 ```
-astli.toml         package, `vip` feature, build profiles
+astli.toml         package, `checks` and `vip` features, build profiles
 include/tilelink/  typedef.svh, assign.svh
 rtl/               tl_pkg.sv, tl_cut.sv, tl_err_slv.sv, tl_demux.sv, tl_mux.sv, tl_xbar.sv,
                    tl_to_mem.sv, tl_source_remap.sv, tl_fifo.sv, tl_cdc.sv,
                    tl_burst_lock.sv (burst tracking for the demux and mux)
-dv/                reusable VIP (feature `vip`)
+checks/            protocol checkers and binds (feature `checks`)
+vip/               reusable testbench pieces (feature `vip`)
 test/              this repo's testbenches (`dev`, not exported)
   tl_bfm.sv        simple master for tb_tl_assert
   tl_burst_slave.sv  simple slave for tb_tl_assert, one request at a time
   mem_model.sv     SRAM-style memory with random grants and latencies, for tb_tl_to_mem
-  tl_comb_slave.sv answers on the first A beat, for tb_tl_source_remap
 ```
 
 ## Running

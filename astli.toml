@@ -1,14 +1,17 @@
 [package]
 name = "tilelink"
-sources = ["rtl", "include", "dv", "test"]
+sources = ["rtl", "include", "checks", "vip", "test"]
 include-dirs = ["include"]
 dev = ["test/**"]
 default-top = "tb_tl_cut"
-dev-features = ["vip", "chlotzli/vip"]
+dev-features = ["checks", "vip", "chlotzli/vip"]
 
-# Verification IP for downstream testbenches: `features = ["vip"]`.
 [features]
-vip = { sources = ["dv/**"] }
+# Protocol checkers, bound onto every port of the TileLink modules; simulation only.
+checks = { sources = ["checks/**"] }
+# Testbench pieces: interface, driver, random agents, monitor, scoreboard, memory and corner-case
+# slaves; simulation only. Testbenches usually want `checks` too.
+vip = { sources = ["vip/**"] }
 
 # Every finding fails lint. `explicit-begin` would also require `begin`/`end` around one-line bodies.
 [lint]
