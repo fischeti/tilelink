@@ -29,6 +29,7 @@ Verification status lives in [verification.md](verification.md).
 | `tl_source_remap` | Maps a wide source onto `NumIds` IDs from a table; at most `NumIds` in flight |
 | `tl_fifo` | FIFO of `ADepth` beats on A and `DDepth` on D; 0 is wires |
 | `tl_cdc` | Clock-domain crossing, one gray-code FIFO of `Depth` beats per channel |
+| `tl_fragmenter` | Splits Get, Put and Intent above `MaxSize` into aligned fragments, one in flight, and merges the responses |
 
 ## Planned
 
@@ -41,8 +42,6 @@ Verification status lives in [verification.md](verification.md).
 
 ### Adapters
 
-- **`tl_fragmenter`**: splits bursts larger than a slave's maximum size and merges the responses.
-  Also connects TL-UH masters to TL-UL slaves.
 - **`tl_width_conv`**: up- and downsizer between data widths.
 - **`tl_atomics`**: turns `ArithmeticData`/`LogicalData` into Get and Put for slaves without
   atomics.

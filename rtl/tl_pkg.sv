@@ -149,6 +149,14 @@ package tl_pkg;
     return cfg.MaxSize > $clog2(cfg.DataWidth);
   endfunction
 
+  /// Config of the manager port of a `tl_fragmenter` that splits messages to at most `max_size`
+  /// (log2 bytes).
+  function automatic tl_cfg_t tl_fragmenter_cfg(input tl_cfg_t cfg, input int unsigned max_size);
+    tl_cfg_t c = cfg;
+    c.MaxSize = max_size;
+    return c;
+  endfunction
+
   /// Width of a counter that holds the beats of the largest message minus one. At least 1.
   function automatic int unsigned tl_beat_cnt_width(input tl_cfg_t cfg);
     int unsigned lg_bytes = $clog2(cfg.DataWidth);
