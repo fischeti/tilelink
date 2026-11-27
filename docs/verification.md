@@ -115,8 +115,6 @@ dv/                reusable VIP (feature `vip`)
 test/              this repo's testbenches (`dev`, not exported)
   tl_bfm.sv        simple master for tb_tl_assert
   tl_burst_slave.sv  simple slave for tb_tl_assert, one request at a time
-  tl_cut_bench.sv  tb_tl_cut's checks for one cut depth
-  tl_xbar_bench.sv tb_tl_xbar's checks for one cut depth
   mem_model.sv     SRAM-style memory with random grants and latencies, for tb_tl_to_mem
   tl_comb_slave.sv answers on the first A beat, for tb_tl_source_remap
 ```
