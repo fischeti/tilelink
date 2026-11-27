@@ -390,11 +390,14 @@ package tl_test_pkg;
       end
     endtask
 
-    /// Send one request, then receive its response.
+    /// Send one request and receive its response. Both run at once: a slave may answer in the cycle
+    /// of the first A beat, and take A only while `d_ready` is high (§4.2).
     task automatic send_msg(input a_beat_t b);
       int unsigned src;
-      send_a_msg(b);
-      recv_d_msg(src);
+      fork
+        send_a_msg(b);
+        recv_d_msg(src);
+      join
     endtask
 
     /// Send `n_txn` random requests and wait for all responses.
