@@ -132,7 +132,7 @@ astli test --exact 'tb_tl_xbar[NumCuts=1]' --seed 7 --nocapture  # one run, with
 Every `tb_*` module is marked `(* astli_test *)`, so `astli test` finds it without a list.
 `tb_tl_cut` and `tb_tl_xbar` sweep `NumCuts` with `astli_sweep`, one point per value, such as
 `tb_tl_cut[NumCuts=3]`. Several sweeps in one test give one point per combination, e.g.
-`tb_tl_xbar[NumCuts=1,Ul=1]`; `Ul=1` runs the test on TL-UL links. A run's seed comes from its point name, or from `--seed` or `--seeds`, and
+`tb_tl_xbar[NumCuts=1,Level=UL]`. A run's seed comes from its point name, or from `--seed` or `--seeds`, and
 reaches `$urandom` through `+verilator+seed`, so the testbenches set no seed of their own. A failure
 prints the command that repeats it.
 

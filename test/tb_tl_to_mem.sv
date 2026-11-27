@@ -13,11 +13,11 @@ module tb_tl_to_mem;
   import tl_test_pkg::*;
   import tl_tb_pkg::tl_testcase;
 
-  // 1: TL-UL link, single beats only. 0: TL-UH, bursts up to 8 beats, exactly `MaxSize`.
-  (* astli_sweep = "0, 1" *)
-  parameter bit Ul = 1'b0;
+  // TL-UL: single beats only. TL-UH: bursts up to 8 beats, exactly `MaxSize`.
+  (* astli_sweep = "UL, UH" *)
+  parameter tl_level_e Level = UH;
 
-  localparam tl_cfg_t Cfg = Ul ? tl_ul_cfg(.data_width(4), .mst_width(2)) :
+  localparam tl_cfg_t Cfg = (Level == UL) ? tl_ul_cfg(.data_width(4), .mst_width(2)) :
                             tl_uh_cfg(.data_width(4), .size_width(3), .mst_width(2), .max_size(5));
   `TL_TYPEDEF_ALL(tl, Cfg)
 
@@ -207,7 +207,7 @@ module tb_tl_to_mem;
   initial begin
     automatic int unsigned n_rd0, n_wr0;
 
-    tc    = new($sformatf("tb_tl_to_mem[Ul=%0d]", Ul));
+    tc    = new($sformatf("tb_tl_to_mem[Level=%s]", Level.name()));
     a_mbx = new();
     d_mbx = new();
     mst   = new(bus);
@@ -240,7 +240,8 @@ module tb_tl_to_mem;
     tc.check((n_op[Get] > 0) &&
              (n_op[PutFullData] > 0) &&
              (n_op[PutPartialData] > 0) &&
-             (Ul || ((n_op[ArithmeticData] > 0) && (n_op[LogicalData] > 0) && (n_op[Intent] > 0))),
+             ((Level == UL) ||
+              ((n_op[ArithmeticData] > 0) && (n_op[LogicalData] > 0) && (n_op[Intent] > 0))),
              "every opcode of the level sent",
              $sformatf("Get %0d, PutFull %0d, PutPartial %0d, Arith %0d, Logic %0d, Intent %0d",
                        n_op[Get], n_op[PutFullData], n_op[PutPartialData], n_op[ArithmeticData],
@@ -251,7 +252,7 @@ module tb_tl_to_mem;
              $sformatf("%0d/%0d cycles at the limits, %0d in flight at most", n_at_limit,
                        n_desc_full, max_in_flight));
 
-    if (!Ul) begin
+    if (Level == UH) begin
       // ---- throughput: ideal memory, no backpressure ----
       ideal           = 1'b1;
       mst.max_d_stall = 0;

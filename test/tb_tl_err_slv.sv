@@ -11,11 +11,11 @@ module tb_tl_err_slv;
   import tl_test_pkg::*;
   import tl_tb_pkg::tl_testcase;
 
-  // 1: TL-UL link, single beats only. 0: TL-UH, bursts up to 8 beats, exactly `MaxSize`.
-  (* astli_sweep = "0, 1" *)
-  parameter bit Ul = 1'b0;
+  // TL-UL: single beats only. TL-UH: bursts up to 8 beats, exactly `MaxSize`.
+  (* astli_sweep = "UL, UH" *)
+  parameter tl_level_e Level = UH;
 
-  localparam tl_cfg_t Cfg = Ul ? tl_ul_cfg(.data_width(4), .mst_width(2)) :
+  localparam tl_cfg_t Cfg = (Level == UL) ? tl_ul_cfg(.data_width(4), .mst_width(2)) :
                             tl_uh_cfg(.data_width(4), .size_width(3), .mst_width(2), .max_size(5));
   `TL_TYPEDEF_ALL(tl, Cfg)
 
@@ -111,7 +111,7 @@ module tb_tl_err_slv;
   endtask
 
   initial begin
-    tc  = new($sformatf("tb_tl_err_slv[Ul=%0d]", Ul));
+    tc  = new($sformatf("tb_tl_err_slv[Level=%s]", Level.name()));
     mst = new(bus);
     mst.reset();
     rst_n = 1'b0;
@@ -133,7 +133,7 @@ module tb_tl_err_slv;
                        n_nonzero));
 
     // ---- beat counts per kind of message ----
-    if (Ul) begin
+    if (Level == UL) begin
       directed(Get, 2, 1, 1);
       directed(PutFullData, 2, 1, 1);
       directed(PutPartialData, 2, 1, 1);

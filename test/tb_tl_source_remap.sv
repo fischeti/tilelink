@@ -17,12 +17,12 @@ module tb_tl_source_remap;
 
   (* astli_sweep = "1, 3, 8" *)
   parameter int unsigned NumIds = 3;
-  // 1: TL-UL links, single beats only.
-  (* astli_sweep = "0, 1" *)
-  parameter bit Ul = 1'b0;
+  // TL-UL links: single beats only.
+  (* astli_sweep = "UL, UH" *)
+  parameter tl_level_e Level = UH;
 
   localparam int unsigned NumPorts = 4;
-  localparam tl_cfg_t     Cfg      = Ul ? tl_ul_cfg(.data_width(4), .mst_width(2)) :
+  localparam tl_cfg_t     Cfg      = (Level == UL) ? tl_ul_cfg(.data_width(4), .mst_width(2)) :
                                      tl_uh_cfg(.data_width(4), .size_width(3), .mst_width(2));
   localparam tl_cfg_t     WideCfg  = tl_mux_cfg(Cfg, NumPorts);
   localparam tl_cfg_t     NarCfg   = tl_source_remap_cfg(WideCfg, NumIds);
@@ -324,7 +324,7 @@ module tb_tl_source_remap;
   tl_testcase tc;
 
   initial begin
-    tc    = new($sformatf("tb_tl_source_remap[NumIds=%0d,Ul=%0d]", NumIds, Ul));
+    tc    = new($sformatf("tb_tl_source_remap[NumIds=%0d,Level=%s]", NumIds, Level.name()));
     rst_n = 1'b0;
     repeat (4) @(posedge clk);
     rst_n = 1'b1;
@@ -353,8 +353,8 @@ module tb_tl_source_remap;
     tc.check((i_chk_c_up.n_violations == 0) && (i_chk_c_dn.n_violations == 0),
              $sformatf("%0d requests answered in their first cycle -> checkers silent", NTxn),
              $sformatf("%0d wide, %0d narrow", i_chk_c_up.n_violations, i_chk_c_dn.n_violations));
-    if (!Ul) tc.check(c_early_acks > 0, "Put bursts acked before their last A beat",
-                      $sformatf("%0d", c_early_acks));
+    if (Level == UH) tc.check(c_early_acks > 0, "Put bursts acked before their last A beat",
+                              $sformatf("%0d", c_early_acks));
 
     tc.finish();
   end

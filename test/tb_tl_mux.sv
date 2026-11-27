@@ -13,12 +13,12 @@ module tb_tl_mux;
   import tl_test_pkg::*;
   import tl_tb_pkg::tl_testcase;
 
-  // 1: TL-UL links, single beats only.
-  (* astli_sweep = "0, 1" *)
-  parameter bit Ul = 1'b0;
+  // TL-UL links: single beats only.
+  (* astli_sweep = "UL, UH" *)
+  parameter tl_level_e Level = UH;
 
   localparam int unsigned NumPorts = 4;
-  localparam tl_cfg_t     Cfg      = Ul ? tl_ul_cfg(.data_width(4), .mst_width(2)) :
+  localparam tl_cfg_t     Cfg      = (Level == UL) ? tl_ul_cfg(.data_width(4), .mst_width(2)) :
                                      tl_uh_cfg(.data_width(4), .size_width(3), .mst_width(2));
   localparam tl_cfg_t     MstCfg   = tl_mux_cfg(Cfg, NumPorts);
   `TL_TYPEDEF_ALL(tl, Cfg)
@@ -191,7 +191,7 @@ module tb_tl_mux;
   tl_testcase tc;
 
   initial begin
-    tc    = new($sformatf("tb_tl_mux[Ul=%0d]", Ul));
+    tc    = new($sformatf("tb_tl_mux[Level=%s]", Level.name()));
     rst_n = 1'b0;
     repeat (4) @(posedge clk);
     rst_n = 1'b1;

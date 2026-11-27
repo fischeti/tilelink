@@ -10,10 +10,10 @@
 `include "tilelink/assign.svh"
 
 module tl_xbar_bench #(
-  parameter int unsigned NumCuts = 0,
-  parameter bit          Ul      = 1'b0, // TL-UL links
-  parameter time         TA      = 2ns,  // drive delay
-  parameter time         TT      = 8ns   // sample delay
+  parameter int unsigned       NumCuts = 0,
+  parameter tl_pkg::tl_level_e Level   = tl_pkg::UH,
+  parameter time TA = 2ns, // drive delay
+  parameter time TT = 8ns  // sample delay
 ) (
   input logic clk_i,
   input logic rst_ni
@@ -30,7 +30,7 @@ module tl_xbar_bench #(
   localparam int unsigned MemBytes   = 'h100; // bytes per memory in each window
   localparam int unsigned DefaultSlv = 2;     // the master with a default port
 
-  localparam tl_cfg_t Cfg    = Ul ? tl_ul_cfg(.data_width(4), .mst_width(2)) :
+  localparam tl_cfg_t Cfg    = (Level == UL) ? tl_ul_cfg(.data_width(4), .mst_width(2)) :
                                tl_uh_cfg(.data_width(4), .size_width(3), .mst_width(2));
   localparam tl_cfg_t MstCfg = tl_mux_cfg(Cfg, NumSlv);
   `TL_TYPEDEF_ALL(tl, Cfg)
@@ -285,7 +285,7 @@ module tl_xbar_bench #(
 
   /// Wait for all traffic, then record the checks.
   task automatic run(input tl_testcase tc);
-    string tag = $sformatf("[NumCuts=%0d,Ul=%0d] ", NumCuts, Ul);
+    string tag = $sformatf("[NumCuts=%0d,Level=%s] ", NumCuts, Level.name());
     bit    all_hit = 1'b1;
     wait (lat_done);
 
