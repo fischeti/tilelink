@@ -13,6 +13,7 @@
 `include "tilelink/typedef.svh"
 `include "tilelink/assign.svh"
 `include "chlotzli/registers.svh"
+`include "chlotzli/assertions.svh"
 
 module tl_source_remap #(
   parameter  tl_pkg::tl_cfg_t Cfg       = tl_pkg::TlDefaultCfg,
@@ -33,6 +34,9 @@ module tl_source_remap #(
   input  mst_rsp_t mst_rsp_i
 );
   import tl_pkg::*;
+  `CHL_STATIC_ASSERT(cfg, tl_pkg::tl_cfg_valid(Cfg),
+                     "inconsistent Cfg; build it with tl_ul_cfg or tl_uh_cfg")
+
   typedef `TL_SOURCE_T(Cfg) source_t;
   typedef logic [MstCfg.MstWidth-1:0] id_t;
   typedef logic [tl_beat_cnt_width(Cfg)-1:0] cnt_t;

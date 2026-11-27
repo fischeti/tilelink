@@ -5,6 +5,7 @@
 // Single-beat messages never set `busy_o`. On a link without bursts the module has no registers.
 
 `include "chlotzli/registers.svh"
+`include "chlotzli/assertions.svh"
 
 module tl_burst_lock #(
   parameter tl_pkg::tl_cfg_t Cfg   = tl_pkg::TlDefaultCfg,
@@ -25,6 +26,9 @@ module tl_burst_lock #(
   /// Select of the burst in progress. Valid while `busy_o` is high.
   output sel_t sel_o
 );
+  `CHL_STATIC_ASSERT(cfg, tl_pkg::tl_cfg_valid(Cfg),
+                     "inconsistent Cfg; build it with tl_ul_cfg or tl_uh_cfg")
+
   if (!tl_pkg::tl_has_bursts(Cfg)) begin : gen_no_bursts
     // Single beats only: no burst, no state. `sel_o` is unused while `busy_o` is low.
     assign busy_o = 1'b0;

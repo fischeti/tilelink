@@ -37,6 +37,9 @@ module tl_fragmenter #(
   input  mst_rsp_t mst_rsp_i
 );
   import tl_pkg::*;
+  `CHL_STATIC_ASSERT(cfg, tl_pkg::tl_cfg_valid(Cfg),
+                     "inconsistent Cfg; build it with tl_ul_cfg or tl_uh_cfg")
+
   `TL_TYPEDEF_FIELDS_ANON_T(Cfg)
 
   localparam int unsigned LgBus = $clog2(Cfg.DataWidth);

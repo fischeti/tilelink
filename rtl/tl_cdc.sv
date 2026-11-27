@@ -9,6 +9,7 @@
 // faces the slave.
 
 `include "tilelink/typedef.svh"
+`include "chlotzli/assertions.svh"
 
 module tl_cdc #(
   parameter  tl_pkg::tl_cfg_t Cfg        = tl_pkg::TlDefaultCfg,
@@ -30,6 +31,8 @@ module tl_cdc #(
   output req_t mst_req_o,
   input  rsp_t mst_rsp_i
 );
+  `CHL_STATIC_ASSERT(cfg, tl_pkg::tl_cfg_valid(Cfg),
+                     "inconsistent Cfg; build it with tl_ul_cfg or tl_uh_cfg")
 
   chl_cdc_fifo #(
     .data_t    (chan_a_t),

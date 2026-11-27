@@ -6,6 +6,7 @@
 // master, the `mst_` port faces the slave.
 
 `include "tilelink/typedef.svh"
+`include "chlotzli/assertions.svh"
 
 module tl_cut #(
   parameter  tl_pkg::tl_cfg_t Cfg      = tl_pkg::TlDefaultCfg,
@@ -24,6 +25,8 @@ module tl_cut #(
   output req_t mst_req_o,
   input  rsp_t mst_rsp_i
 );
+  `CHL_STATIC_ASSERT(cfg, tl_pkg::tl_cfg_valid(Cfg),
+                     "inconsistent Cfg; build it with tl_ul_cfg or tl_uh_cfg")
 
   // Signals between stages. Index 0 is the subordinate port, index `NumCuts` the manager port.
   chan_a_t a[NumCuts+1];

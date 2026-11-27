@@ -15,6 +15,7 @@
 
 `include "tilelink/typedef.svh"
 `include "chlotzli/registers.svh"
+`include "chlotzli/assertions.svh"
 
 module tl_to_mem #(
   parameter  tl_pkg::tl_cfg_t Cfg            = tl_pkg::TlDefaultCfg,
@@ -41,6 +42,9 @@ module tl_to_mem #(
   input  data_t mem_rdata_i
 );
   import tl_pkg::*;
+  `CHL_STATIC_ASSERT(cfg, tl_pkg::tl_cfg_valid(Cfg),
+                     "inconsistent Cfg; build it with tl_ul_cfg or tl_uh_cfg")
+
   typedef `TL_SIZE_T(Cfg) size_t;
   typedef `TL_SOURCE_T(Cfg) source_t;
   localparam type chan_a_t = `TL_CHAN_A_T(Cfg);

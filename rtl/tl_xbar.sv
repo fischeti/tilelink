@@ -44,6 +44,9 @@ module tl_xbar #(
   input  logic [NumSlvPorts-1:0]     en_default_mst_port_i,
   input  mst_idx_t [NumSlvPorts-1:0] default_mst_port_i
 );
+  `CHL_STATIC_ASSERT(cfg, tl_pkg::tl_cfg_valid(Cfg),
+                     "inconsistent Cfg; build it with tl_ul_cfg or tl_uh_cfg")
+
   // Demux select: the manager ports, then the error slave.
   localparam type sel_t = logic [chl_pkg::idx_width(NumMstPorts+1)-1:0];
 

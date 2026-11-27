@@ -30,6 +30,9 @@ module tl_demux #(
   input  rsp_t [NumPorts-1:0] mst_rsps_i
 );
   import tl_pkg::*;
+  `CHL_STATIC_ASSERT(cfg, tl_pkg::tl_cfg_valid(Cfg),
+                     "inconsistent Cfg; build it with tl_ul_cfg or tl_uh_cfg")
+
   `TL_TYPEDEF_FIELDS_ANON_T(Cfg)
   localparam type chan_d_t = `TL_CHAN_D_T(Cfg);
 

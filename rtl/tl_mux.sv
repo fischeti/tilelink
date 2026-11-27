@@ -10,6 +10,7 @@
 
 `include "tilelink/typedef.svh"
 `include "tilelink/assign.svh"
+`include "chlotzli/assertions.svh"
 
 module tl_mux #(
   parameter  tl_pkg::tl_cfg_t Cfg       = tl_pkg::TlDefaultCfg,
@@ -30,6 +31,8 @@ module tl_mux #(
   input  mst_rsp_t mst_rsp_i
 );
   import tl_pkg::*;
+  `CHL_STATIC_ASSERT(cfg, tl_pkg::tl_cfg_valid(Cfg),
+                     "inconsistent Cfg; build it with tl_ul_cfg or tl_uh_cfg")
 
   if (NumPorts == 1) begin : gen_pass_through
     // No port bits: both sides have the same config.

@@ -6,6 +6,7 @@
 
 `include "tilelink/typedef.svh"
 `include "chlotzli/registers.svh"
+`include "chlotzli/assertions.svh"
 
 module tl_err_slv #(
   parameter  tl_pkg::tl_cfg_t Cfg   = tl_pkg::TlDefaultCfg,
@@ -19,6 +20,9 @@ module tl_err_slv #(
   output rsp_t slv_rsp_o
 );
   import tl_pkg::*;
+  `CHL_STATIC_ASSERT(cfg, tl_pkg::tl_cfg_valid(Cfg),
+                     "inconsistent Cfg; build it with tl_ul_cfg or tl_uh_cfg")
+
   `TL_TYPEDEF_FIELDS_ANON_T(Cfg)
 
   // Beat counter: wide enough for the largest burst.
