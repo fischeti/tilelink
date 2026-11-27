@@ -10,7 +10,6 @@
 module tb_tl_fifo;
   import tl_pkg::*;
   import tl_test_pkg::*;
-  import tl_tb_pkg::tl_testcase;
 
   (* astli_sweep = "0, 1, 4" *)
   parameter int unsigned Depth = 2;
@@ -18,16 +17,19 @@ module tb_tl_fifo;
   localparam tl_cfg_t Cfg = tl_uh_cfg(.data_width(4), .size_width(3), .mst_width(3));
   `TL_TYPEDEF_ALL(tl, Cfg)
 
-  localparam time         TCLK = 10ns;
   localparam time         TA   = 2ns; // drive delay
   localparam time         TT   = 8ns; // sample delay
   localparam int unsigned NTxn = 500;
 
   logic clk, rst_n;
-  initial begin
-    clk = 1'b0;
-    forever #(TCLK / 2) clk = ~clk;
-  end
+  // 10 ns clock; a run that hangs fails after 1000000 cycles.
+  chl_tb_clk_rst #(
+    .ResetCycles(4),
+    .MaxCycles  (1000000)
+  ) i_clk_rst (
+    .clk_o (clk),
+    .rst_no(rst_n)
+  );
 
   // ------------------------------------------------------------------------------------------------
   // Master -> DUT -> tl_sim_mem
@@ -141,21 +143,17 @@ module tb_tl_fifo;
   master_t            mst;
   monitor_t           mon;
   scoreboard_t        sb;
-  tl_testcase         tc;
 
   initial begin
     a_beat_t     rd;
     int unsigned lat;
-    tc    = new($sformatf("tb_tl_fifo[Depth=%0d]", Depth));
     a_mbx = new();
     d_mbx = new();
     mst   = new(bus);
     mon   = new(bus, a_mbx, d_mbx);
     sb    = new(a_mbx, d_mbx);
     mst.reset(); // idle before reset ends, so no `valid` is X
-    rst_n = 1'b0;
-    repeat (4) @(posedge clk);
-    rst_n = 1'b1;
+    wait (rst_n);
     @(posedge clk);
 
     mon.monitor();
@@ -166,22 +164,21 @@ module tb_tl_fifo;
     mst.run(NTxn); // returns after the last response
     repeat (20) @(posedge clk);
 
-    tc.check((sb.n_errors == 0) &&
-             (sb.n_msgs == NTxn) &&
-             (sb.n_pending() == 0) &&
-             (sb.n_reordered > 0),
-             $sformatf("%0d random memory ops -> scoreboard clean", NTxn),
-             $sformatf("checked %0d messages, %0d reordered, %0d errors", sb.n_msgs, sb.n_reordered,
-                       sb.n_errors));
-    tc.check((i_chk_up.n_violations == 0) && (i_chk_dn.n_violations == 0), "checkers silent",
-             $sformatf("%0d up, %0d down", i_chk_up.n_violations, i_chk_dn.n_violations));
-    tc.check((up_a_beats == dn_a_beats) && (up_d_beats == dn_d_beats),
-             "beat counts match -> nothing lost or duplicated",
-             $sformatf("A %0d/%0d, D %0d/%0d up/down", up_a_beats, dn_a_beats, up_d_beats,
-                       dn_d_beats));
-    tc.check((max_a_held == Depth) && (max_d_held == Depth),
-             $sformatf("each FIFO holds at most %0d beats, and fills", Depth),
-             $sformatf("A %0d, D %0d", max_a_held, max_d_held));
+    assert ((sb.n_errors == 0) &&
+            (sb.n_msgs == NTxn) &&
+            (sb.n_pending() == 0) &&
+            (sb.n_reordered > 0))
+      else $error("%0d memory ops: %0d messages checked, %0d reordered, %0d errors", NTxn,
+                  sb.n_msgs, sb.n_reordered, sb.n_errors);
+    assert ((i_chk_up.n_violations == 0) && (i_chk_dn.n_violations == 0))
+      else $error("checkers silent: %0d up, %0d down", i_chk_up.n_violations,
+                  i_chk_dn.n_violations);
+    assert ((up_a_beats == dn_a_beats) && (up_d_beats == dn_d_beats))
+      else $error("beats lost or duplicated: A %0d/%0d, D %0d/%0d up/down", up_a_beats, dn_a_beats,
+                  up_d_beats, dn_d_beats);
+    assert ((max_a_held == Depth) && (max_d_held == Depth))
+      else $error("each FIFO holds at most %0d beats, and fills: A %0d, D %0d", Depth, max_a_held,
+                  max_d_held);
 
     // One Get on a quiet bus, taken as soon as it arrives.
     mst.max_d_stall = 0;
@@ -193,16 +190,12 @@ module tb_tl_fifo;
     mst.send_directed(rd); // returns after the response
     repeat (2) @(posedge clk);
     lat = (Depth > 0) ? 1 : 0;
-    tc.check((dn_a_cyc - up_a_cyc == lat) && (up_d_cyc - dn_d_cyc == lat),
-             $sformatf("single Get on a quiet bus -> latency %0d per channel", lat),
-             $sformatf("A %0d->%0d, D %0d->%0d (cycles)", up_a_cyc, dn_a_cyc, dn_d_cyc, up_d_cyc));
+    assert ((dn_a_cyc - up_a_cyc == lat) && (up_d_cyc - dn_d_cyc == lat))
+      else $error(
+          "single Get on a quiet bus -> latency %0d per channel: A %0d->%0d, D %0d->%0d (cycles)",
+          lat, up_a_cyc, dn_a_cyc, dn_d_cyc, up_d_cyc
+      );
 
-    tc.finish();
-  end
-
-  // Timeout counts as a failure.
-  initial begin
-    #10ms;
-    tc.abort("timeout");
+    $finish;
   end
 endmodule

@@ -4,19 +4,21 @@
 (* astli_test *)
 module tb_tl_cut;
   import tl_pkg::*;
-  import tl_tb_pkg::tl_testcase;
 
-  localparam tl_cfg_t Cfg  = tl_uh_cfg(.data_width(4), .size_width(3), .mst_width(2));
-  localparam time     TCLK = 10ns;
+  localparam tl_cfg_t Cfg = tl_uh_cfg(.data_width(4), .size_width(3), .mst_width(2));
 
   (* astli_sweep = "0, 1, 3" *)
   parameter int unsigned NumCuts = 1;
 
   logic clk, rst_n;
-  initial begin
-    clk = 1'b0;
-    forever #(TCLK / 2) clk = ~clk;
-  end
+  // 10 ns clock; a run that hangs fails after 3000000 cycles.
+  chl_tb_clk_rst #(
+    .ResetCycles(4),
+    .MaxCycles  (3000000)
+  ) i_clk_rst (
+    .clk_o (clk),
+    .rst_no(rst_n)
+  );
 
   tl_cut_bench #(
     .Cfg    (Cfg),
@@ -26,22 +28,11 @@ module tb_tl_cut;
     .rst_ni(rst_n)
   );
 
-  tl_testcase tc;
-
   initial begin
-    tc    = new("tb_tl_cut");
-    rst_n = 1'b0;
-    repeat (4) @(posedge clk);
-    rst_n = 1'b1;
+    wait (rst_n);
     @(posedge clk);
 
-    i_bench.run(tc);
-    tc.finish();
-  end
-
-  // Timeout counts as a failure.
-  initial begin
-    #30ms;
-    tc.abort("timeout");
+    i_bench.run();
+    $finish;
   end
 endmodule

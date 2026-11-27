@@ -19,7 +19,6 @@ module tl_cut_bench #(
 );
   import tl_pkg::*;
   import tl_test_pkg::*;
-  import tl_tb_pkg::tl_testcase;
 
   `TL_TYPEDEF_ALL(tl, Cfg)
 
@@ -205,8 +204,7 @@ module tl_cut_bench #(
   end
 
   /// Run all checks after reset. Leaves the agents running in the background.
-  task automatic run(input tl_testcase tc);
-    string   tag = $sformatf("[NumCuts=%0d] ", NumCuts);
+  task automatic run();
     a_beat_t rd;
 
     mon.monitor();
@@ -222,28 +220,26 @@ module tl_cut_bench #(
     // ---- random traffic ----
     mst.run(NStress); // returns after the last response
     repeat (10) @(posedge clk_i);
-    tc.check((i_chk_up.n_violations == 0) && (i_chk_dn.n_violations == 0),
-             $sformatf("%s%0d random TL-UH messages, 4 outstanding -> checkers silent", tag,
-                       NStress),
-             $sformatf("%0d/%0d violations up/down", i_chk_up.n_violations, i_chk_dn.n_violations));
-    tc.check((up_a_beats > 0) && (up_a_beats == dn_a_beats) && (up_d_beats == dn_d_beats),
-             {tag, "beat counts match on both sides -> nothing lost or duplicated"},
-             $sformatf("A %0d/%0d, D %0d/%0d up/down", up_a_beats, dn_a_beats, up_d_beats,
-                       dn_d_beats));
+    assert ((i_chk_up.n_violations == 0) && (i_chk_dn.n_violations == 0))
+      else $error(
+          "%0d random TL-UH messages, 4 outstanding -> checkers silent: %0d/%0d violations up/down",
+          NStress, i_chk_up.n_violations, i_chk_dn.n_violations
+      );
+    assert ((up_a_beats > 0) && (up_a_beats == dn_a_beats) && (up_d_beats == dn_d_beats))
+      else $error("beats lost or duplicated: A %0d/%0d, D %0d/%0d up/down", up_a_beats, dn_a_beats,
+                  up_d_beats, dn_d_beats);
 
     // ---- memory traffic ----
     mem_mst.run(NMem);
     repeat (20) @(posedge clk_i);
-    tc.check((sb.n_errors == 0) &&
-             (sb.n_msgs == NMem) &&
-             (sb.n_pending() == 0) &&
-             (sb.n_reordered > 0) &&
-             (i_chk_mup.n_violations == 0) &&
-             (i_chk_mem.n_violations == 0),
-             $sformatf("%s%0d memory ops through the cut -> scoreboard + checkers clean", tag,
-                       NMem),
-             $sformatf("checked %0d messages, %0d reordered, %0d scoreboard errors", sb.n_msgs,
-                       sb.n_reordered, sb.n_errors));
+    assert ((sb.n_errors == 0) &&
+            (sb.n_msgs == NMem) &&
+            (sb.n_pending() == 0) &&
+            (sb.n_reordered > 0) &&
+            (i_chk_mup.n_violations == 0) &&
+            (i_chk_mem.n_violations == 0))
+      else $error("%0d memory ops: %0d messages checked, %0d reordered, %0d scoreboard errors",
+                  NMem, sb.n_msgs, sb.n_reordered, sb.n_errors);
 
     // ---- latency: each channel takes exactly NumCuts cycles ----
     rd         = new;
@@ -254,9 +250,10 @@ module tl_cut_bench #(
     rd.mask    = '1;
     mem_mst.send_directed(rd); // returns after the response
     repeat (2) @(posedge clk_i);
-    tc.check((mem_a_cyc - mup_a_cyc == NumCuts) && (mup_d_cyc - mem_d_cyc == NumCuts),
-             $sformatf("%ssingle Get on a quiet bus -> latency %0d per channel", tag, NumCuts),
-             $sformatf("A %0d->%0d, D %0d->%0d (cycles)", mup_a_cyc, mem_a_cyc, mem_d_cyc,
-                       mup_d_cyc));
+    assert ((mem_a_cyc - mup_a_cyc == NumCuts) && (mup_d_cyc - mem_d_cyc == NumCuts))
+      else $error(
+          "single Get on a quiet bus -> latency %0d per channel: A %0d->%0d, D %0d->%0d (cycles)",
+          NumCuts, mup_a_cyc, mem_a_cyc, mem_d_cyc, mup_d_cyc
+      );
   endtask
 endmodule

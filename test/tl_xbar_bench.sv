@@ -20,7 +20,6 @@ module tl_xbar_bench #(
 );
   import tl_pkg::*;
   import tl_test_pkg::*;
-  import tl_tb_pkg::tl_testcase;
 
   localparam int unsigned NumSlv     = 3;
   localparam int unsigned NumMst     = 3;
@@ -284,29 +283,32 @@ module tl_xbar_bench #(
   endfunction
 
   /// Wait for all traffic, then record the checks.
-  task automatic run(input tl_testcase tc);
-    string tag = $sformatf("[NumCuts=%0d,Level=%s] ", NumCuts, Level.name());
-    bit    all_hit = 1'b1;
+  task automatic run();
+    bit all_hit = 1'b1;
     wait (lat_done);
 
-    tc.check((sum(sb_errors) == 0) && (sum(sb_msgs) == NumSlv * NTxn) && (sum(sb_pending) == 0),
-             $sformatf("%s%0d masters x %0d random memory ops -> scoreboards clean", tag, NumSlv,
-                       NTxn),
-             $sformatf("%0d errors, %0d reordered", sum(sb_errors), sum(sb_reord)));
-    tc.check((sum(up_viol) == 0) && (dn_viol[0] == 0) && (dn_viol[1] == 0) && (dn_viol[2] == 0),
-             {tag, "checkers silent on all ports"},
-             $sformatf("%0d/%0d/%0d up, %0d/%0d/%0d down", up_viol[0], up_viol[1], up_viol[2],
-                       dn_viol[0], dn_viol[1], dn_viol[2]));
+    assert ((sum(sb_errors) == 0) && (sum(sb_msgs) == NumSlv * NTxn) && (sum(sb_pending) == 0))
+      else $error(
+          "%0d masters x %0d random memory ops -> scoreboards clean: %0d errors, %0d reordered",
+          NumSlv, NTxn, sum(sb_errors), sum(sb_reord)
+      );
+    assert ((sum(up_viol) == 0) && (dn_viol[0] == 0) && (dn_viol[1] == 0) && (dn_viol[2] == 0))
+      else $error("checkers silent on all ports: %0d/%0d/%0d up, %0d/%0d/%0d down", up_viol[0],
+                  up_viol[1], up_viol[2], dn_viol[0], dn_viol[1], dn_viol[2]);
     foreach (hits[j, m]) if (hits[j][m] == 0) all_hit = 1'b0;
-    tc.check(all_hit, {tag, "every master reaches every memory"},
-             $sformatf("memory 0: %0d/%0d/%0d, 1: %0d/%0d/%0d, 2: %0d/%0d/%0d", hits[0][0],
-                       hits[0][1], hits[0][2], hits[1][0], hits[1][1], hits[1][2], hits[2][0],
-                       hits[2][1], hits[2][2]));
-    tc.check((up_denied[0] > 0) && (up_denied[1] > 0) && (up_denied[DefaultSlv] == 0),
-             {tag, "unmapped -> denied, or the default port on master 2"},
-             $sformatf("%0d/%0d/%0d denied beats", up_denied[0], up_denied[1], up_denied[2]));
-    tc.check((dn_a_cyc - up_a_cyc == NumCuts) && (up_d_cyc - dn_d_cyc == NumCuts),
-             $sformatf("%ssingle Get on a quiet bus -> latency %0d per channel", tag, NumCuts),
-             $sformatf("A %0d->%0d, D %0d->%0d (cycles)", up_a_cyc, dn_a_cyc, dn_d_cyc, up_d_cyc));
+    assert (all_hit)
+      else $error(
+          "not every master reaches every memory: 0: %0d/%0d/%0d, 1: %0d/%0d/%0d, 2: %0d/%0d/%0d",
+          hits[0][0], hits[0][1], hits[0][2], hits[1][0], hits[1][1], hits[1][2], hits[2][0],
+          hits[2][1], hits[2][2]
+      );
+    assert ((up_denied[0] > 0) && (up_denied[1] > 0) && (up_denied[DefaultSlv] == 0))
+      else $error("unmapped -> denied, or the default port on master 2: %0d/%0d/%0d denied beats",
+                  up_denied[0], up_denied[1], up_denied[2]);
+    assert ((dn_a_cyc - up_a_cyc == NumCuts) && (up_d_cyc - dn_d_cyc == NumCuts))
+      else $error(
+          "single Get on a quiet bus -> latency %0d per channel: A %0d->%0d, D %0d->%0d (cycles)",
+          NumCuts, up_a_cyc, dn_a_cyc, dn_d_cyc, up_d_cyc
+      );
   endtask
 endmodule

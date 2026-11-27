@@ -9,7 +9,6 @@
 module tb_tl_err_slv;
   import tl_pkg::*;
   import tl_test_pkg::*;
-  import tl_tb_pkg::tl_testcase;
 
   // TL-UL: single beats only. TL-UH: bursts up to 8 beats, exactly `MaxSize`.
   (* astli_sweep = "UL, UH" *)
@@ -19,16 +18,19 @@ module tb_tl_err_slv;
                             tl_uh_cfg(.data_width(4), .size_width(3), .mst_width(2), .max_size(5));
   `TL_TYPEDEF_ALL(tl, Cfg)
 
-  localparam time         TCLK = 10ns;
   localparam time         TA   = 2ns; // drive delay
   localparam time         TT   = 8ns; // sample delay
   localparam int unsigned NTxn = 500;
 
   logic clk, rst_n;
-  initial begin
-    clk = 1'b0;
-    forever #(TCLK / 2) clk = ~clk;
-  end
+  // 10 ns clock; a run that hangs fails after 500000 cycles.
+  chl_tb_clk_rst #(
+    .ResetCycles(4),
+    .MaxCycles  (500000)
+  ) i_clk_rst (
+    .clk_o (clk),
+    .rst_no(rst_n)
+  );
 
   tl_if #(
     .Cfg(Cfg)
@@ -83,8 +85,7 @@ module tb_tl_err_slv;
                            .MaxOutstanding(4)) master_t;
   typedef tl_a_beat #(.Cfg(Cfg)) a_beat_t;
 
-  master_t    mst;
-  tl_testcase tc;
+  master_t mst;
 
   /// Send one request and check the beat counts on both channels.
   task automatic directed(
@@ -104,33 +105,28 @@ module tb_tl_err_slv;
     b.data    = 32'hdead_beef;
     mst.send_directed(b); // returns after the response
     repeat (2) @(posedge clk);
-    tc.check((a_beats - a0 == exp_a) && (d_beats - d0 == exp_d),
-             $sformatf("%s, %0d bytes -> %0d A beat(s), %0d D beat(s)", op.name(), 1 << size, exp_a,
-                       exp_d),
-             $sformatf("got %0d A, %0d D", a_beats - a0, d_beats - d0));
+    assert ((a_beats - a0 == exp_a) && (d_beats - d0 == exp_d))
+      else $error("%s, %0d bytes -> %0d A beat(s), %0d D beat(s): got %0d A, %0d D", op.name(),
+                  1 << size, exp_a, exp_d, a_beats - a0, d_beats - d0);
   endtask
 
   initial begin
-    tc  = new($sformatf("tb_tl_err_slv[Level=%s]", Level.name()));
     mst = new(bus);
     mst.reset();
-    rst_n = 1'b0;
-    repeat (4) @(posedge clk);
-    rst_n = 1'b1;
+    wait (rst_n);
     @(posedge clk);
 
     // ---- random traffic ----
     mst.run(NTxn); // returns after the last response
     repeat (10) @(posedge clk);
-    tc.check(i_chk.n_violations == 0,
-             $sformatf("%0d random messages, 4 outstanding -> checker silent", NTxn),
-             $sformatf("%0d violations", i_chk.n_violations));
-    tc.check((d_beats > 0) && (n_not_denied == 0), "every D beat is denied",
-             $sformatf("%0d of %0d not denied", n_not_denied, d_beats));
-    tc.check((d_data_beats > 0) && (n_not_corrupt == 0) && (n_nonzero == 0),
-             "every data beat is corrupt and zero",
-             $sformatf("%0d of %0d not corrupt, %0d nonzero", n_not_corrupt, d_data_beats,
-                       n_nonzero));
+    assert (i_chk.n_violations == 0)
+      else $error("%0d random messages, 4 outstanding -> checker silent: %0d violations", NTxn,
+                  i_chk.n_violations);
+    assert ((d_beats > 0) && (n_not_denied == 0))
+      else $error("every D beat is denied: %0d of %0d not denied", n_not_denied, d_beats);
+    assert ((d_data_beats > 0) && (n_not_corrupt == 0) && (n_nonzero == 0))
+      else $error("every data beat is corrupt and zero: %0d of %0d not corrupt, %0d nonzero",
+                  n_not_corrupt, d_data_beats, n_nonzero);
 
     // ---- beat counts per kind of message ----
     if (Level == UL) begin
@@ -146,15 +142,9 @@ module tb_tl_err_slv;
       directed(LogicalData, 2, 1, 1);
       directed(Intent, 5, 1, 1);
     end
-    tc.check(i_chk.n_violations == 0, "directed requests -> checker silent",
-             $sformatf("%0d violations", i_chk.n_violations));
+    assert (i_chk.n_violations == 0)
+      else $error("directed requests -> checker silent: %0d violations", i_chk.n_violations);
 
-    tc.finish();
-  end
-
-  // Timeout counts as a failure.
-  initial begin
-    #5ms;
-    tc.abort("timeout");
+    $finish;
   end
 endmodule

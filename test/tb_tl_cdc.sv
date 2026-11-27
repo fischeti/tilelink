@@ -10,7 +10,6 @@
 module tb_tl_cdc;
   import tl_pkg::*;
   import tl_test_pkg::*;
-  import tl_tb_pkg::tl_testcase;
 
   (* astli_sweep = "3100, 10300, 27000" *)
   parameter int unsigned MstClkPs = 10300;
@@ -18,21 +17,28 @@ module tb_tl_cdc;
   localparam tl_cfg_t Cfg = tl_uh_cfg(.data_width(4), .size_width(3), .mst_width(2));
   `TL_TYPEDEF_ALL(tl, Cfg)
 
-  localparam time         TCLK = 10ns;
   localparam time         TA   = 2ns; // drive delay, subordinate side
   localparam time         TT   = 8ns; // sample delay, subordinate side
   localparam int unsigned NTxn = 500;
 
+  // Subordinate side at 10 ns; a run that hangs fails after 2000000 of its cycles. The manager
+  // clock starts 1.3 ns later, an unrelated phase. Each domain leaves reset at its own clock.
   logic slv_clk, mst_clk, slv_rst_n, mst_rst_n;
-  initial begin
-    slv_clk = 1'b0;
-    forever #(TCLK / 2) slv_clk = ~slv_clk;
-  end
-  initial begin
-    mst_clk = 1'b0;
-    #1.3ns; // unrelated phase
-    forever #(MstClkPs * 1ps / 2) mst_clk = ~mst_clk;
-  end
+  chl_tb_clk_rst #(
+    .ResetCycles(10),
+    .MaxCycles  (2000000)
+  ) i_slv_clk_rst (
+    .clk_o (slv_clk),
+    .rst_no(slv_rst_n)
+  );
+  chl_tb_clk_rst #(
+    .HalfPeriod (MstClkPs / 2000.0),
+    .Offset     (1.3),
+    .ResetCycles(10)
+  ) i_mst_clk_rst (
+    .clk_o (mst_clk),
+    .rst_no(mst_rst_n)
+  );
 
   // ------------------------------------------------------------------------------------------------
   // Master -> DUT -> tl_sim_mem
@@ -130,21 +136,8 @@ module tb_tl_cdc;
   master_t            mst;
   monitor_t           mon;
   scoreboard_t        sb;
-  tl_testcase         tc;
-
-  // Both domains in reset together; each leaves it at its own clock edge.
-  initial begin
-    slv_rst_n = 1'b0;
-    mst_rst_n = 1'b0;
-    #100ns;
-    fork
-      @(posedge slv_clk) slv_rst_n = 1'b1;
-      @(posedge mst_clk) mst_rst_n = 1'b1;
-    join
-  end
 
   initial begin
-    tc    = new($sformatf("tb_tl_cdc[MstClkPs=%0d]", MstClkPs));
     a_mbx = new();
     d_mbx = new();
     mst   = new(bus);
@@ -162,27 +155,19 @@ module tb_tl_cdc;
     mst.run(NTxn); // returns after the last response
     #500ns;
 
-    tc.check((sb.n_errors == 0) &&
-             (sb.n_msgs == NTxn) &&
-             (sb.n_pending() == 0) &&
-             (sb.n_reordered > 0),
-             $sformatf("%0d random memory ops -> scoreboard clean", NTxn),
-             $sformatf("checked %0d messages, %0d reordered, %0d errors", sb.n_msgs, sb.n_reordered,
-                       sb.n_errors));
-    tc.check((i_chk_up.n_violations == 0) && (i_chk_dn.n_violations == 0),
-             "checkers silent in both domains",
-             $sformatf("%0d up, %0d down", i_chk_up.n_violations, i_chk_dn.n_violations));
-    tc.check((up_a_beats == dn_a_beats) && (up_d_beats == dn_d_beats),
-             "beat counts match -> nothing lost or duplicated",
-             $sformatf("A %0d/%0d, D %0d/%0d up/down", up_a_beats, dn_a_beats, up_d_beats,
-                       dn_d_beats));
+    assert ((sb.n_errors == 0) &&
+            (sb.n_msgs == NTxn) &&
+            (sb.n_pending() == 0) &&
+            (sb.n_reordered > 0))
+      else $error("%0d memory ops: %0d messages checked, %0d reordered, %0d errors", NTxn,
+                  sb.n_msgs, sb.n_reordered, sb.n_errors);
+    assert ((i_chk_up.n_violations == 0) && (i_chk_dn.n_violations == 0))
+      else $error("checkers silent in both domains: %0d up, %0d down", i_chk_up.n_violations,
+                  i_chk_dn.n_violations);
+    assert ((up_a_beats == dn_a_beats) && (up_d_beats == dn_d_beats))
+      else $error("beats lost or duplicated: A %0d/%0d, D %0d/%0d up/down", up_a_beats, dn_a_beats,
+                  up_d_beats, dn_d_beats);
 
-    tc.finish();
-  end
-
-  // Timeout counts as a failure.
-  initial begin
-    #20ms;
-    tc.abort("timeout");
+    $finish;
   end
 endmodule

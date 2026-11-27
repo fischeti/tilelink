@@ -2,9 +2,6 @@
 // and TL-UL links.
 (* astli_test *)
 module tb_tl_xbar;
-  import tl_tb_pkg::tl_testcase;
-
-  localparam time TCLK = 10ns;
 
   (* astli_sweep = "0, 1" *)
   parameter int unsigned NumCuts = 0;
@@ -13,10 +10,14 @@ module tb_tl_xbar;
   parameter tl_pkg::tl_level_e Level = tl_pkg::UH;
 
   logic clk, rst_n;
-  initial begin
-    clk = 1'b0;
-    forever #(TCLK / 2) clk = ~clk;
-  end
+  // 10 ns clock; a run that hangs fails after 2000000 cycles.
+  chl_tb_clk_rst #(
+    .ResetCycles(4),
+    .MaxCycles  (2000000)
+  ) i_clk_rst (
+    .clk_o (clk),
+    .rst_no(rst_n)
+  );
 
   tl_xbar_bench #(
     .NumCuts(NumCuts),
@@ -26,21 +27,10 @@ module tb_tl_xbar;
     .rst_ni(rst_n)
   );
 
-  tl_testcase tc;
-
   initial begin
-    tc    = new($sformatf("tb_tl_xbar[NumCuts=%0d,Level=%s]", NumCuts, Level.name()));
-    rst_n = 1'b0;
-    repeat (4) @(posedge clk);
-    rst_n = 1'b1;
+    wait (rst_n);
 
-    i_bench.run(tc);
-    tc.finish();
-  end
-
-  // Timeout counts as a failure.
-  initial begin
-    #20ms;
-    tc.abort("timeout");
+    i_bench.run();
+    $finish;
   end
 endmodule

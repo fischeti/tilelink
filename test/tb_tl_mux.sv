@@ -11,7 +11,6 @@
 module tb_tl_mux;
   import tl_pkg::*;
   import tl_test_pkg::*;
-  import tl_tb_pkg::tl_testcase;
 
   // TL-UL links: single beats only.
   (* astli_sweep = "UL, UH" *)
@@ -24,17 +23,20 @@ module tb_tl_mux;
   `TL_TYPEDEF_ALL(tl, Cfg)
   `TL_TYPEDEF_ALL(mst, MstCfg)
 
-  localparam time         TCLK = 10ns;
   localparam time         TA   = 2ns; // drive delay
   localparam time         TT   = 8ns; // sample delay
   localparam int unsigned NTxn = 500; // requests per port
   localparam int unsigned Win  = 256; // bytes per port
 
   logic clk, rst_n;
-  initial begin
-    clk = 1'b0;
-    forever #(TCLK / 2) clk = ~clk;
-  end
+  // 10 ns clock; a run that hangs fails after 1000000 cycles.
+  chl_tb_clk_rst #(
+    .ResetCycles(4),
+    .MaxCycles  (1000000)
+  ) i_clk_rst (
+    .clk_o (clk),
+    .rst_no(rst_n)
+  );
 
   // ------------------------------------------------------------------------------------------------
   // DUT and slave
@@ -188,38 +190,25 @@ module tb_tl_mux;
     return s;
   endfunction
 
-  tl_testcase tc;
-
   initial begin
-    tc    = new($sformatf("tb_tl_mux[Level=%s]", Level.name()));
-    rst_n = 1'b0;
-    repeat (4) @(posedge clk);
-    rst_n = 1'b1;
+    wait (rst_n);
 
     foreach (done[i]) wait (done[i]);
 
-    tc.check((sum(sb_errors) == 0) && (sum(sb_msgs) == NumPorts * NTxn) && (sum(sb_pending) == 0),
-             $sformatf("%0d ports x %0d random memory ops -> scoreboards clean", NumPorts, NTxn),
-             $sformatf("checked %0d/%0d/%0d/%0d messages, %0d errors", sb_msgs[0], sb_msgs[1],
-                       sb_msgs[2], sb_msgs[3], sum(sb_errors)));
-    tc.check(sum(sb_reord) > 0, "responses come back out of order",
-             $sformatf("%0d reordered", sum(sb_reord)));
-    tc.check((sum(up_viol) == 0) && (i_chk_dn.n_violations == 0), "checkers silent on all ports",
-             $sformatf("%0d/%0d/%0d/%0d up, %0d down", up_viol[0], up_viol[1], up_viol[2],
-                       up_viol[3], i_chk_dn.n_violations));
-    tc.check((up_a_beats == dn_a_beats) && (up_d_beats == dn_d_beats),
-             "beat counts match -> nothing lost or duplicated",
-             $sformatf("A %0d/%0d, D %0d/%0d up/down", up_a_beats, dn_a_beats, up_d_beats,
-                       dn_d_beats));
-    tc.check(n_a_contend > 0, "several ports request at once -> A arbitrated",
-             $sformatf("%0d cycles", n_a_contend));
+    assert ((sum(sb_errors) == 0) && (sum(sb_msgs) == NumPorts * NTxn) && (sum(sb_pending) == 0))
+      else $error("%0d ports x %0d memory ops: %0d/%0d/%0d/%0d messages checked, %0d errors",
+                  NumPorts, NTxn, sb_msgs[0], sb_msgs[1], sb_msgs[2], sb_msgs[3], sum(sb_errors));
+    assert (sum(sb_reord) > 0)
+      else $error("responses come back out of order: %0d reordered", sum(sb_reord));
+    assert ((sum(up_viol) == 0) && (i_chk_dn.n_violations == 0))
+      else $error("checkers silent on all ports: %0d/%0d/%0d/%0d up, %0d down", up_viol[0],
+                  up_viol[1], up_viol[2], up_viol[3], i_chk_dn.n_violations);
+    assert ((up_a_beats == dn_a_beats) && (up_d_beats == dn_d_beats))
+      else $error("beats lost or duplicated: A %0d/%0d, D %0d/%0d up/down", up_a_beats, dn_a_beats,
+                  up_d_beats, dn_d_beats);
+    assert (n_a_contend > 0)
+      else $error("several ports request at once -> A arbitrated: %0d cycles", n_a_contend);
 
-    tc.finish();
-  end
-
-  // Timeout counts as a failure.
-  initial begin
-    #10ms;
-    tc.abort("timeout");
+    $finish;
   end
 endmodule

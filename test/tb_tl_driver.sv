@@ -8,20 +8,22 @@
 module tb_tl_driver;
   import tl_pkg::*;
   import tl_test_pkg::*;
-  import tl_tb_pkg::tl_testcase;
 
   localparam tl_cfg_t Cfg = tl_uh_cfg(.data_width(4), .size_width(3), .mst_width(2));
   `TL_TYPEDEF_ALL(tl, Cfg)
 
-  localparam time TCLK = 10ns;
-  localparam time TA   = 2ns; // drive delay
-  localparam time TT   = 8ns; // sample delay
+  localparam time TA = 2ns; // drive delay
+  localparam time TT = 8ns; // sample delay
 
   logic clk, rst_n;
-  initial begin
-    clk = 1'b0;
-    forever #(TCLK / 2) clk = ~clk;
-  end
+  // 10 ns clock; a run that hangs fails after 50000 cycles.
+  chl_tb_clk_rst #(
+    .ResetCycles(4),
+    .MaxCycles  (50000)
+  ) i_clk_rst (
+    .clk_o (clk),
+    .rst_no(rst_n)
+  );
 
   tl_if #(
     .Cfg(Cfg)
@@ -51,9 +53,8 @@ module tb_tl_driver;
   typedef tl_rand_slave #(.Cfg(Cfg), .TA(TA), .TT(TT), .MaxOutstanding(4), .OutOfOrder(1)) slave_t;
   typedef tl_a_beat #(.Cfg(Cfg)) a_beat_t;
 
-  master_t    mst;
-  slave_t     slv;
-  tl_testcase tc;
+  master_t mst;
+  slave_t  slv;
 
   localparam int unsigned NTxn = 200;
 
@@ -61,14 +62,11 @@ module tb_tl_driver;
     automatic a_beat_t     bad;
     automatic int unsigned n_after_pos;
 
-    tc  = new("tb_tl_driver");
     mst = new(bus);
     slv = new(bus);
     mst.reset();
     slv.reset();
-    rst_n = 1'b0;
-    repeat (4) @(posedge clk);
-    rst_n = 1'b1;
+    wait (rst_n);
     @(posedge clk);
 
     fork
@@ -78,9 +76,9 @@ module tb_tl_driver;
     // ---- legal random traffic ----
     mst.run(NTxn);
     repeat (10) @(posedge clk);
-    tc.check(i_chk.n_violations == 0,
-             $sformatf("%0d legal random TL-UH messages -> checker silent", NTxn),
-             $sformatf("%0d violations", i_chk.n_violations));
+    assert (i_chk.n_violations == 0)
+      else $error("%0d legal random TL-UH messages -> checker silent: %0d violations", NTxn,
+                  i_chk.n_violations);
     n_after_pos = i_chk.n_violations;
 
     // ---- misaligned Get ----
@@ -92,15 +90,9 @@ module tb_tl_driver;
     bad.mask    = 4'b1100;       // mask itself is correct
     mst.send_directed(bad);
     repeat (10) @(posedge clk);
-    tc.check(i_chk.n_violations > n_after_pos,
-             "misaligned Get (addr 0x42, size 2) -> a_addr_aligned fires");
+    assert (i_chk.n_violations > n_after_pos)
+      else $error("misaligned Get (addr 0x42, size 2) -> a_addr_aligned fires");
 
-    tc.finish();
-  end
-
-  // Timeout counts as a failure.
-  initial begin
-    #500us;
-    tc.abort("timeout");
+    $finish;
   end
 endmodule

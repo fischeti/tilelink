@@ -13,7 +13,6 @@
 module tb_tl_source_remap;
   import tl_pkg::*;
   import tl_test_pkg::*;
-  import tl_tb_pkg::tl_testcase;
 
   (* astli_sweep = "1, 3, 8" *)
   parameter int unsigned NumIds = 3;
@@ -30,17 +29,20 @@ module tb_tl_source_remap;
   `TL_TYPEDEF_ALL(wide, WideCfg)
   `TL_TYPEDEF_ALL(nar, NarCfg)
 
-  localparam time         TCLK = 10ns;
   localparam time         TA   = 2ns; // drive delay
   localparam time         TT   = 8ns; // sample delay
   localparam int unsigned NTxn = 300; // requests per master
   localparam int unsigned Win  = 256; // bytes per port
 
   logic clk, rst_n;
-  initial begin
-    clk = 1'b0;
-    forever #(TCLK / 2) clk = ~clk;
-  end
+  // 10 ns clock; a run that hangs fails after 1000000 cycles.
+  chl_tb_clk_rst #(
+    .ResetCycles(4),
+    .MaxCycles  (1000000)
+  ) i_clk_rst (
+    .clk_o (clk),
+    .rst_no(rst_n)
+  );
 
   // ------------------------------------------------------------------------------------------------
   // Memory: masters -> tl_mux -> DUT -> tl_sim_mem
@@ -321,47 +323,34 @@ module tb_tl_source_remap;
     return s;
   endfunction
 
-  tl_testcase tc;
-
   initial begin
-    tc    = new($sformatf("tb_tl_source_remap[NumIds=%0d,Level=%s]", NumIds, Level.name()));
-    rst_n = 1'b0;
-    repeat (4) @(posedge clk);
-    rst_n = 1'b1;
+    wait (rst_n);
 
     foreach (done[i]) wait (done[i]);
     wait (c_done);
 
-    tc.check((sum(sb_errors) == 0) && (sum(sb_msgs) == NumPorts * NTxn) && (sum(sb_pending) == 0),
-             $sformatf("%0d ports x %0d random memory ops -> scoreboards clean", NumPorts, NTxn),
-             $sformatf("checked %0d/%0d/%0d/%0d messages, %0d errors", sb_msgs[0], sb_msgs[1],
-                       sb_msgs[2], sb_msgs[3], sum(sb_errors)));
-    tc.check((NumIds == 1) || (sum(sb_reord) > 0), "responses come back out of order",
-             $sformatf("%0d reordered", sum(sb_reord)));
-    tc.check((sum(up_viol) == 0) && (i_chk_mid.n_violations == 0) && (i_chk_dn.n_violations == 0),
-             "memory path: checkers silent",
-             $sformatf("%0d up, %0d wide, %0d narrow", sum(up_viol), i_chk_mid.n_violations,
-                       i_chk_dn.n_violations));
-    tc.check((mid_a_beats == dn_a_beats) && (mid_d_beats == dn_d_beats),
-             "beat counts match -> nothing lost or duplicated",
-             $sformatf("A %0d/%0d, D %0d/%0d wide/narrow", mid_a_beats, dn_a_beats, mid_d_beats,
-                       dn_d_beats));
-    tc.check(max_in_flight == NumIds,
-             $sformatf("at most %0d requests in flight, and reached", NumIds),
-             $sformatf("max %0d", max_in_flight));
-    tc.check(n_full_wait > 0, "all IDs taken -> A waits", $sformatf("%0d cycles", n_full_wait));
-    tc.check((i_chk_c_up.n_violations == 0) && (i_chk_c_dn.n_violations == 0),
-             $sformatf("%0d requests answered in their first cycle -> checkers silent", NTxn),
-             $sformatf("%0d wide, %0d narrow", i_chk_c_up.n_violations, i_chk_c_dn.n_violations));
-    if (Level == UH) tc.check(c_early_acks > 0, "Put bursts acked before their last A beat",
-                              $sformatf("%0d", c_early_acks));
+    assert ((sum(sb_errors) == 0) && (sum(sb_msgs) == NumPorts * NTxn) && (sum(sb_pending) == 0))
+      else $error("%0d ports x %0d memory ops: %0d/%0d/%0d/%0d messages checked, %0d errors",
+                  NumPorts, NTxn, sb_msgs[0], sb_msgs[1], sb_msgs[2], sb_msgs[3], sum(sb_errors));
+    assert ((NumIds == 1) || (sum(sb_reord) > 0))
+      else $error("responses come back out of order: %0d reordered", sum(sb_reord));
+    assert ((sum(up_viol) == 0) && (i_chk_mid.n_violations == 0) && (i_chk_dn.n_violations == 0))
+      else $error("memory path: checkers silent: %0d up, %0d wide, %0d narrow", sum(up_viol),
+                  i_chk_mid.n_violations, i_chk_dn.n_violations);
+    assert ((mid_a_beats == dn_a_beats) && (mid_d_beats == dn_d_beats))
+      else $error("beats lost or duplicated: A %0d/%0d, D %0d/%0d wide/narrow", mid_a_beats,
+                  dn_a_beats, mid_d_beats, dn_d_beats);
+    assert (max_in_flight == NumIds)
+      else $error("at most %0d requests in flight, and reached: max %0d", NumIds, max_in_flight);
+    assert (n_full_wait > 0) else $error("all IDs taken -> A waits: %0d cycles", n_full_wait);
+    assert ((i_chk_c_up.n_violations == 0) && (i_chk_c_dn.n_violations == 0))
+      else $error(
+          "%0d requests answered in their first cycle -> checkers silent: %0d wide, %0d narrow",
+          NTxn, i_chk_c_up.n_violations, i_chk_c_dn.n_violations
+      );
+    if (Level == UH) assert (c_early_acks > 0)
+      else $error("Put bursts acked before their last A beat: %0d", c_early_acks);
 
-    tc.finish();
-  end
-
-  // Timeout counts as a failure.
-  initial begin
-    #10ms;
-    tc.abort("timeout");
+    $finish;
   end
 endmodule

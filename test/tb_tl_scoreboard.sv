@@ -9,21 +9,23 @@
 module tb_tl_scoreboard;
   import tl_pkg::*;
   import tl_test_pkg::*;
-  import tl_tb_pkg::tl_testcase;
 
   localparam tl_cfg_t Cfg = tl_uh_cfg(.data_width(4), .size_width(3), .mst_width(2));
   `TL_TYPEDEF_ALL(tl, Cfg)
 
-  localparam time         TCLK = 10ns;
   localparam time         TA   = 2ns;  // drive delay
   localparam time         TT   = 8ns;  // sample delay
   localparam int unsigned NTxn = 1000; // random requests
 
   logic clk, rst_n;
-  initial begin
-    clk = 1'b0;
-    forever #(TCLK / 2) clk = ~clk;
-  end
+  // 10 ns clock; a run that hangs fails after 2000000 cycles.
+  chl_tb_clk_rst #(
+    .ResetCycles(4),
+    .MaxCycles  (2000000)
+  ) i_clk_rst (
+    .clk_o (clk),
+    .rst_no(rst_n)
+  );
 
   logic inject;
 
@@ -80,7 +82,6 @@ module tb_tl_scoreboard;
   master_t     mst;
   monitor_t    mon;
   scoreboard_t sb;
-  tl_testcase  tc;
 
   initial begin
     automatic int unsigned n_errors0, n_viol0;
@@ -89,14 +90,11 @@ module tb_tl_scoreboard;
     inject = 1'b0;
     a_mbx  = new();
     d_mbx  = new();
-    tc     = new("tb_tl_scoreboard");
     mst    = new(bus);
     mon    = new(bus, a_mbx, d_mbx);
     sb     = new(a_mbx, d_mbx);
     mst.reset();
-    rst_n = 1'b0;
-    repeat (4) @(posedge clk);
-    rst_n = 1'b1;
+    wait (rst_n);
     @(posedge clk);
 
     mon.monitor();
@@ -109,14 +107,13 @@ module tb_tl_scoreboard;
     mst.run(NTxn);
     repeat (20) @(posedge clk); // let the scoreboard catch up
 
-    tc.check((sb.n_errors == 0) &&
-             (sb.n_msgs == NTxn) &&
-             (sb.n_pending() == 0) &&
-             (i_chk.n_violations == 0) &&
-             (sb.n_reordered > 0),
-             $sformatf("%0d random memory ops, out of order -> all clean", NTxn),
-             $sformatf("checked %0d messages (%0d D beats), %0d reordered", sb.n_msgs, sb.n_beats,
-                       sb.n_reordered));
+    assert ((sb.n_errors == 0) &&
+            (sb.n_msgs == NTxn) &&
+            (sb.n_pending() == 0) &&
+            (i_chk.n_violations == 0) &&
+            (sb.n_reordered > 0))
+      else $error("%0d memory ops: %0d messages (%0d D beats) checked, %0d reordered", NTxn,
+                  sb.n_msgs, sb.n_beats, sb.n_reordered);
 
     // ---- corrupted read response ----
     n_errors0 = sb.n_errors;
@@ -133,17 +130,10 @@ module tb_tl_scoreboard;
     repeat (20) @(posedge clk);
     inject = 1'b0;
 
-    tc.check((sb.n_errors > n_errors0) && (i_chk.n_violations == n_viol0),
-             "corrupted read response -> scoreboard fires, protocol checker silent",
-             $sformatf("%0d scoreboard errors, %0d protocol violations", sb.n_errors - n_errors0,
-                       i_chk.n_violations - n_viol0));
+    assert ((sb.n_errors > n_errors0) && (i_chk.n_violations == n_viol0))
+      else $error("corrupted read: %0d scoreboard errors (want > 0), %0d protocol violations",
+                  sb.n_errors - n_errors0, i_chk.n_violations - n_viol0);
 
-    tc.finish();
-  end
-
-  // Timeout counts as a failure.
-  initial begin
-    #20ms;
-    tc.abort("timeout");
+    $finish;
   end
 endmodule

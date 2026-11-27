@@ -11,7 +11,6 @@
 module tb_tl_demux;
   import tl_pkg::*;
   import tl_test_pkg::*;
-  import tl_tb_pkg::tl_testcase;
 
   // TL-UL links: single beats only.
   (* astli_sweep = "UL, UH" *)
@@ -21,7 +20,6 @@ module tb_tl_demux;
                             tl_uh_cfg(.data_width(4), .size_width(3), .mst_width(2));
   `TL_TYPEDEF_ALL(tl, Cfg)
 
-  localparam time         TCLK     = 10ns;
   localparam time         TA       = 2ns;  // drive delay
   localparam time         TT       = 8ns;  // sample delay
   localparam int unsigned NTxn     = 1000;
@@ -33,10 +31,14 @@ module tb_tl_demux;
   typedef logic [1:0] select_t;
 
   logic clk, rst_n;
-  initial begin
-    clk = 1'b0;
-    forever #(TCLK / 2) clk = ~clk;
-  end
+  // 10 ns clock; a run that hangs fails after 1000000 cycles.
+  chl_tb_clk_rst #(
+    .ResetCycles(4),
+    .MaxCycles  (1000000)
+  ) i_clk_rst (
+    .clk_o (clk),
+    .rst_no(rst_n)
+  );
 
   // ------------------------------------------------------------------------------------------------
   // Master side and address decode
@@ -236,19 +238,15 @@ module tb_tl_demux;
   master_t            mst;
   monitor_t           mon;
   demux_scoreboard    sb;
-  tl_testcase         tc;
 
   initial begin
-    tc    = new($sformatf("tb_tl_demux[Level=%s]", Level.name()));
     a_mbx = new();
     d_mbx = new();
     mst   = new(up);
     mon   = new(up, a_mbx, d_mbx);
     sb    = new(a_mbx, d_mbx);
     mst.reset();
-    rst_n = 1'b0;
-    repeat (4) @(posedge clk);
-    rst_n = 1'b1;
+    wait (rst_n);
     @(posedge clk);
 
     mon.monitor();
@@ -260,37 +258,34 @@ module tb_tl_demux;
     mst.run(NTxn); // returns after the last response
     repeat (20) @(posedge clk);
 
-    tc.check((sb.n_errors == 0) && (sb.n_msgs == NTxn) && (sb.n_pending() == 0),
-             $sformatf("%0d random memory ops, 4 in flight -> scoreboard clean", NTxn),
-             $sformatf("checked %0d messages, %0d reordered, %0d errors", sb.n_msgs, sb.n_reordered,
-                       sb.n_errors));
-    tc.check((i_chk_up.n_violations == 0) && (sum(dn_viol) == 0), "checkers silent on all ports",
-             $sformatf("%0d up, %0d/%0d/%0d/%0d down", i_chk_up.n_violations, dn_viol[0],
-                       dn_viol[1], dn_viol[2], dn_viol[3]));
-    tc.check((dn_msgs[0] > 0) &&
-             (dn_msgs[1] > 0) &&
-             (dn_msgs[2] > 0) &&
-             (dn_msgs[3] > 0) &&
-             (sum(dn_msgs) == NTxn),
-             "every port gets requests, each request goes to one port",
-             $sformatf("%0d/%0d/%0d/%0d messages", dn_msgs[0], dn_msgs[1], dn_msgs[2], dn_msgs[3]));
-    tc.check((dn_denied[NumMem] > 0) && (sum(dn_denied) == dn_denied[NumMem]),
-             "only the error slave denies", $sformatf("%0d denied beats", dn_denied[NumMem]));
-    tc.check((sum(dn_a_beats) == up_a_beats) && (sum(dn_d_beats) == up_d_beats),
-             "beat counts match -> nothing lost or duplicated",
-             $sformatf("A %0d/%0d, D %0d/%0d up/down", up_a_beats, sum(dn_a_beats), up_d_beats,
-                       sum(dn_d_beats)));
-    if (Level == UH) tc.check(n_junk > 0, "select changes during bursts -> demux holds it",
-                              $sformatf("%0d beats with a different select", n_junk));
-    tc.check(n_d_contend > 0, "several ports respond at once -> D arbitrated",
-             $sformatf("%0d cycles", n_d_contend));
+    assert ((sb.n_errors == 0) && (sb.n_msgs == NTxn) && (sb.n_pending() == 0))
+      else $error("%0d memory ops: %0d messages checked, %0d reordered, %0d errors", NTxn,
+                  sb.n_msgs, sb.n_reordered, sb.n_errors);
+    assert ((i_chk_up.n_violations == 0) && (sum(dn_viol) == 0))
+      else $error("checkers silent on all ports: %0d up, %0d/%0d/%0d/%0d down",
+                  i_chk_up.n_violations, dn_viol[0], dn_viol[1], dn_viol[2], dn_viol[3]);
+    assert ((dn_msgs[0] > 0) &&
+            (dn_msgs[1] > 0) &&
+            (dn_msgs[2] > 0) &&
+            (dn_msgs[3] > 0) &&
+            (sum(dn_msgs) == NTxn))
+      else $error(
+          "every port gets requests, each request goes to one port: %0d/%0d/%0d/%0d messages",
+          dn_msgs[0], dn_msgs[1], dn_msgs[2], dn_msgs[3]
+      );
+    assert ((dn_denied[NumMem] > 0) && (sum(dn_denied) == dn_denied[NumMem]))
+      else $error("only the error slave denies: %0d denied beats", dn_denied[NumMem]);
+    assert ((sum(dn_a_beats) == up_a_beats) && (sum(dn_d_beats) == up_d_beats))
+      else $error("beats lost or duplicated: A %0d/%0d, D %0d/%0d up/down", up_a_beats,
+                  sum(dn_a_beats), up_d_beats, sum(dn_d_beats));
+    if (Level == UH) assert (n_junk > 0)
+      else $error(
+          "select changes during bursts -> demux holds it: %0d beats with a different select",
+          n_junk
+      );
+    assert (n_d_contend > 0)
+      else $error("several ports respond at once -> D arbitrated: %0d cycles", n_d_contend);
 
-    tc.finish();
-  end
-
-  // Timeout counts as a failure.
-  initial begin
-    #10ms;
-    tc.abort("timeout");
+    $finish;
   end
 endmodule

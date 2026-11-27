@@ -17,7 +17,9 @@ scope. The checker and the random master take the conformance level and the larg
 - **astli** manages the package, its dependencies and the builds (`astli.toml`).
 - **Verilator is the simulator** (≥ 5.050). No UVM, no cocotb: the VIP is plain SystemVerilog, so
   other projects and simulators can reuse it.
-- **Testbenches decide pass/fail.** Each one exits 0 or 1. `astli test` only builds and runs.
+- **Testbenches decide pass/fail.** Each check is an immediate `assert ... else $error(...)`, so the
+  first failing one stops the run with exit 1; `$finish` ends a passing run. `astli test` only builds
+  and runs.
 - **Formal is deferred**, since no formal tool is installed.
 
 ## Components
@@ -95,7 +97,10 @@ use `NoAddrOverlap`. Without it, the scoreboard fails as soon as a cut sits in f
 - `bind` resolves parameters in the target module's scope. The bind file uses this: each bound
   checker takes `Cfg` (or `MstCfg`) from its instance. Testbench locals are not visible there.
 - A comment that starts with the word "Verilator" is read as a lint pragma.
-- A bare `#N` without a timescale is in ps. Give delays a unit (`#500us`).
+- The default timescale is `1ns/1ps` (`astli.toml`), since `chl_tb_clk_rst` declares its own. Give
+  delays a unit anyway (`#500us`).
+- `+verilator+error+limit+N` lets a run continue past `$error`, but it then exits 0. Keep the
+  default, which stops at the first error.
 - `int` variables are 2-state and start at 0, so they need no initial value.
 
 ## Repo layout
@@ -108,7 +113,6 @@ rtl/               tl_pkg.sv, tl_cut.sv, tl_err_slv.sv, tl_demux.sv, tl_mux.sv, 
                    tl_burst_lock.sv (burst tracking for the demux and mux)
 dv/                reusable VIP (feature `vip`)
 test/              this repo's testbenches (`dev`, not exported)
-  tl_tb_pkg.sv     tl_testcase: records checks, sets the exit code
   tl_bfm.sv        simple master for tb_tl_assert
   tl_burst_slave.sv  simple slave for tb_tl_assert, one request at a time
   tl_cut_bench.sv  tb_tl_cut's checks for one cut depth
@@ -138,8 +142,9 @@ prints the command that repeats it.
 
 Builds go to `.astli/build/`.
 
-Each testbench runs all its phases, including the ones that inject errors, in one simulation and
-reports them through `tl_tb_pkg::tl_testcase`. A timeout is a failure. To let error phases run,
+Each testbench runs all its phases, including the ones that inject errors, in one simulation.
+Clock, reset and timeout come from chlotzli's `chl_tb_clk_rst` (feature `vip`, enabled for dev
+builds only): a run that exceeds its `MaxCycles` fails. To let error phases run,
 `tl_assert` has `Fatal = 0` (log and count instead of stopping), and `tl_sim_mem` has `inject_i`
 (corrupt one read response).
 

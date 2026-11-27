@@ -9,16 +9,19 @@
 (* astli_test *)
 module tb_tl_assert;
   import tl_pkg::*;
-  import tl_tb_pkg::tl_testcase;
   // Bursts up to 16 bytes, below the 128 a 3-bit size could encode.
   localparam tl_cfg_t Cfg = tl_uh_cfg(.data_width(4), .size_width(3), .mst_width(2), .max_size(4));
   `TL_TYPEDEF_ALL(tl, Cfg)
 
   logic clk, rst_n, force_stall;
-  initial begin
-    clk = 1'b0;
-    forever #(5) clk = ~clk;
-  end
+  // 10 ns clock; a run that hangs fails after 10000 cycles.
+  chl_tb_clk_rst #(
+    .ResetCycles(4),
+    .MaxCycles  (10000)
+  ) i_clk_rst (
+    .clk_o (clk),
+    .rst_no()
+  );
 
   logic    use_direct;
   tl_req_t req, req_bfm, req_direct;
@@ -96,8 +99,6 @@ module tb_tl_assert;
     i_bfm.send_msg(mk_put(addr, size, source));
   endtask
 
-  tl_testcase tc;
-
   // Violations seen up to the last `fired()` call.
   int unsigned n_seen;
 
@@ -123,7 +124,6 @@ module tb_tl_assert;
   endtask
 
   initial begin
-    tc = new("tb_tl_assert");
     phase_reset();
 
     // ---- legal: drop valid and change a beat while stalled, then normal traffic ----
@@ -144,13 +144,14 @@ module tb_tl_assert;
     do_put(32'h0000_0100, 3'd4, 2'd1); // 16-byte Put  -> 4-beat A burst
     do_get(32'h0000_0100, 3'd4, 2'd3); // 16-byte Get  -> 4-beat AccessAckData burst
     repeat (8) @(posedge clk); // wait for the last response
-    tc.check(!fired(), "legal traffic: single beats, bursts, stalled valid-drop -> silent");
+    assert (!fired())
+      else $error("legal traffic: single beats, bursts, stalled valid-drop -> silent");
 
     // ---- misaligned Get ----
     phase_reset();
     do_get(32'h0000_0042, 3'd2, 2'd1);
     repeat (4) @(posedge clk);
-    tc.check(fired(), "misaligned Get (addr 0x42, size 2) -> a_addr_aligned fires");
+    assert (fired()) else $error("misaligned Get (addr 0x42, size 2) -> a_addr_aligned fires");
 
     // ---- size above MaxSize, offered but never accepted ----
     phase_reset();
@@ -159,13 +160,13 @@ module tb_tl_assert;
     req_direct.a       = mk_get(32'h0000_0200, 3'd5, 2'd1);
     req_direct.a_valid = 1'b1;
     @(negedge clk);
-    tc.check(fired(), "32-byte Get on a 16-byte MaxSize link -> a_size_max fires");
+    assert (fired()) else $error("32-byte Get on a 16-byte MaxSize link -> a_size_max fires");
 
     // ---- control change mid-burst ----
     phase_reset();
     i_bfm.send_msg_bad_const(mk_put(32'h0000_0100, 3'd4, 2'd1));
     repeat (4) @(posedge clk);
-    tc.check(fired(), "A control changed mid-burst -> a_burst_const fires");
+    assert (fired()) else $error("A control changed mid-burst -> a_burst_const fires");
 
     // ---- source reused in the cycle its response arrives ----
     phase_reset();
@@ -189,7 +190,7 @@ module tb_tl_assert;
     rsp_direct.d.size   = 3'd2;
     rsp_direct.d.source = 2'd1;
     @(negedge clk);
-    tc.check(fired(), "source reused while outstanding -> src_unique fires");
+    assert (fired()) else $error("source reused while outstanding -> src_unique fires");
 
     // ---- response without request, never accepted (d_ready low) ----
     phase_reset();
@@ -204,7 +205,7 @@ module tb_tl_assert;
     rsp_direct.d.size   = 3'd2;
     rsp_direct.d.source = 2'd1;
     repeat (4) @(posedge clk);
-    tc.check(fired(), "D response with no request -> d_resp_not_before_req fires");
+    assert (fired()) else $error("D response with no request -> d_resp_not_before_req fires");
 
     // Clear the illegal response, or the checker keeps reporting it.
     phase_reset();
@@ -220,31 +221,26 @@ module tb_tl_assert;
       bad_ul.MaxSize      = 4;
       bad_max.MaxSize     = 8;
       bad_width.DataWidth = 6;
-      tc.check((ul8.SizeWidth == 2) &&
-               (ul8.MaxSize == 3) &&
-               (ul1.SizeWidth == 1) &&
-               (ul1.MaxSize == 0) &&
-               (uh.MaxSize == 7) &&
-               (Cfg.MaxSize == 4),
-               "constructors: TL-UL MaxSize is the bus word, SizeWidth the smallest that fits",
-               $sformatf("UL8 %0d/%0d, UL1 %0d/%0d, UH MaxSize %0d", ul8.SizeWidth, ul8.MaxSize,
-                         ul1.SizeWidth, ul1.MaxSize, uh.MaxSize));
-      tc.check(tl_cfg_valid(ul8) &&
-               tl_cfg_valid(ul1) &&
-               tl_cfg_valid(uh) &&
-               tl_cfg_valid(Cfg) &&
-               !tl_cfg_valid(bad_ul) &&
-               !tl_cfg_valid(bad_max) &&
-               !tl_cfg_valid(bad_width),
-               "tl_cfg_valid: UL bursts, MaxSize beyond SizeWidth, odd DataWidth rejected");
+      assert ((ul8.SizeWidth == 2) &&
+              (ul8.MaxSize == 3) &&
+              (ul1.SizeWidth == 1) &&
+              (ul1.MaxSize == 0) &&
+              (uh.MaxSize == 7) &&
+              (Cfg.MaxSize == 4))
+        else $error(
+            "config constructors: UL8 %0d/%0d, UL1 %0d/%0d (SizeWidth/MaxSize), UH MaxSize %0d",
+            ul8.SizeWidth, ul8.MaxSize, ul1.SizeWidth, ul1.MaxSize, uh.MaxSize
+        );
+      assert (tl_cfg_valid(ul8) &&
+              tl_cfg_valid(ul1) &&
+              tl_cfg_valid(uh) &&
+              tl_cfg_valid(Cfg) &&
+              !tl_cfg_valid(bad_ul) &&
+              !tl_cfg_valid(bad_max) &&
+              !tl_cfg_valid(bad_width))
+        else $error("tl_cfg_valid: UL bursts, MaxSize beyond SizeWidth, odd DataWidth rejected");
     end
 
-    tc.finish();
-  end
-
-  // Timeout counts as a failure.
-  initial begin
-    #100us;
-    tc.abort("timeout");
+    $finish;
   end
 endmodule

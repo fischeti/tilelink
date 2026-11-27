@@ -4,7 +4,7 @@ sources = ["rtl", "include", "dv", "test"]
 include-dirs = ["include"]
 dev = ["test/**"]
 default-top = "tb_tl_cut"
-dev-features = ["vip"]
+dev-features = ["vip", "chlotzli/vip"]
 
 # Verification IP for downstream testbenches: `features = ["vip"]`.
 [features]
@@ -17,3 +17,11 @@ allow = ["explicit-begin", "forbid-async-reset"]
 
 [dependencies]
 chlotzli = { git = "git@github.com:fischeti/chlotzli.git", rev = "main" }
+
+# A default time unit for the modules without one. `chl_tb_clk_rst` declares its own, and Verilator
+# warns about every module without one next to it (TIMESCALEMOD).
+[profile.dev.verilator]
+args = ["--timescale", "1ns/1ps"]
+
+[profile.release.verilator]
+args = ["--timescale", "1ns/1ps"]
