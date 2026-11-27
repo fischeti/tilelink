@@ -6,7 +6,8 @@
 //   * Denials: a random master on a `tl_rand_slave` that denies 20% of responses, out of order:
 //     checkers silent, and a Get with a later fragment denied marks those beats corrupt.
 //   * Same-cycle responses: a random master on `tl_comb_slave`, which answers on the first A beat
-//     and acks a Put before its last beat: checkers silent. A 32-byte Intent gets one HintAck.
+//     and acks a Put before its last beat: checkers silent. A 32-byte Intent gets one HintAck, and
+//     a 32-byte atomic is denied without reaching the slave.
 `include "tilelink/typedef.svh"
 `include "tilelink/assign.svh"
 
@@ -59,6 +60,7 @@ module tb_tl_fragmenter;
 
   // Per link: A messages, D beats, and first beats seen so far.
   int unsigned up_msgs[NumPaths], dn_msgs[NumPaths], exp_dn_msgs[NumPaths], up_d_beats[NumPaths];
+  int unsigned up_d_denied[NumPaths]; // D beats to the master that are denied and corrupt
 
   for (genvar i = 0; i < NumPaths; i++) begin : gen_path
     tl_fragmenter #(
@@ -120,7 +122,10 @@ module tb_tl_fragmenter;
             dn_left--;
           end
         end
-        if (up_rsp[i].d_valid && up_req[i].d_ready) up_d_beats[i]++;
+        if (up_rsp[i].d_valid && up_req[i].d_ready) begin
+          up_d_beats[i]++;
+          if (up_rsp[i].d.denied && up_rsp[i].d.corrupt) up_d_denied[i]++;
+        end
       end
     end
   end
@@ -256,6 +261,7 @@ module tb_tl_fragmenter;
   task automatic directed(
     input int unsigned path,
     input a_opcode_e   op,
+    input int unsigned exp_frags,
     input int unsigned exp_d_beats
   );
     automatic a_beat_t     b = new;
@@ -270,9 +276,9 @@ module tb_tl_fragmenter;
     if (path == 0) mem_mst.send_directed(b); // returns after the response
     else comb_mst.send_directed(b);
     repeat (2) @(posedge clk);
-    assert ((dn_msgs[path] - dn0 == NFrag) && (up_d_beats[path] - d0 == exp_d_beats))
+    assert ((dn_msgs[path] - dn0 == exp_frags) && (up_d_beats[path] - d0 == exp_d_beats))
       else $error("32-byte %s: %0d fragments (want %0d), %0d D beats (want %0d)", op.name(),
-                  dn_msgs[path] - dn0, NFrag, up_d_beats[path] - d0, exp_d_beats);
+                  dn_msgs[path] - dn0, exp_frags, up_d_beats[path] - d0, exp_d_beats);
   endtask
 
   initial begin
@@ -326,9 +332,18 @@ module tb_tl_fragmenter;
 
     // One 32-byte message of each kind on a quiet bus.
     mem_mst.max_d_stall = 0;
-    directed(0, Get, 8);
-    directed(0, PutFullData, 1);
-    directed(2, Intent, 1);
+    directed(0, Get, NFrag, 8);
+    directed(0, PutFullData, NFrag, 1);
+    directed(2, Intent, NFrag, 1);
+    // An atomic larger than `MaxSize` never reaches the slave: 8 denied, corrupt beats come back.
+    if (MaxSize < 5) begin
+      automatic int unsigned den0 = up_d_denied[2];
+      directed(2, ArithmeticData, 0, 8);
+      directed(2, LogicalData, 0, 8);
+      assert (up_d_denied[2] - den0 == 16)
+        else $error("oversized atomics: %0d of 16 D beats denied and corrupt",
+                    up_d_denied[2] - den0);
+    end
     assert ((sb.n_errors == 0) && (sum(up_viol) == 0) && (sum(dn_viol) == 0))
       else $error("directed: %0d scoreboard errors, %0d/%0d violations", sb.n_errors, sum(up_viol),
                   sum(dn_viol));

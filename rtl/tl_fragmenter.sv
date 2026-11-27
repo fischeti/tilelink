@@ -17,8 +17,12 @@
 // not high bandwidth. Overlapping fragments would need a fragment index in the source and, for Gets,
 // a buffer to put out-of-order responses back in order.
 //
-// Atomics are never split and must fit `MaxSize`. `MaxSize` is at least one bus word and at most
-// `Cfg.MaxSize`; equal to `Cfg.MaxSize`, the fragmenter is wires.
+// Atomics are never split: an atomic's size is one operand, so fragments would compute something
+// else or lose atomicity. One larger than `MaxSize` never reaches the slave: its beats are taken and
+// answered here with a denied, corrupt AccessAckData. Smaller atomics pass through.
+//
+// `MaxSize` is at least one bus word and at most `Cfg.MaxSize`; equal to `Cfg.MaxSize`, the
+// fragmenter is wires.
 
 `include "tilelink/typedef.svh"
 `include "chlotzli/registers.svh"
@@ -75,27 +79,26 @@ module tl_fragmenter #(
       addr_t      address;
     } msg_t;
 
-    function automatic logic splits(input a_opcode_e op, input size_t size);
-      return (int'(size) > MaxSize) && (op != ArithmeticData) && (op != LogicalData);
-    endfunction
-
-    // The message being split.
+    // The message being split, or denied if it is an atomic. Sent and answered count its bytes:
+    // for a denied atomic, those taken from the master and those answered here.
     msg_t   msg, msg_q;             // control fields: from the master's beat, then stored
     bytes_t msg_bytes;              // size in bytes
-    logic   msg_put, msg_get;       // a Put (data on A), a Get (data on D)
+    logic   msg_put, msg_get;       // data on A (Put, atomic), data on D (Get)
+    logic   msg_deny;               // an atomic larger than `MaxSize`
     bytes_t sent_d, sent_q;         // bytes sent on the manager port's A; 0 while none is split
-    bytes_t answered_d, answered_q; // bytes answered on its D
+    bytes_t answered_d, answered_q; // bytes answered on the master's D
     logic   denied_d, denied_q;     // Get: first fragment denied. Put, Intent: any fragment denied.
 
     // The manager port.
     count_t in_flight_d, in_flight_q; // requests sent and not yet answered
     beat_t  d_beat_d, d_beat_q;       // beat of the response on D
 
-    logic slv_busy, slv_a_hs, mst_a_hs, mst_d_hs, msg_load;
+    logic slv_busy, slv_a_hs, slv_d_hs, mst_a_hs, mst_d_hs, msg_load, a_step;
     logic active, offer, split_a, split_d, frag_first, mst_first, a_open;
     logic d_last, d_drop, d_denied;
 
     assign slv_a_hs = slv_req_i.a_valid && slv_rsp_o.a_ready;
+    assign slv_d_hs = slv_rsp_o.d_valid && slv_req_i.d_ready;
     assign mst_a_hs = mst_req_o.a_valid && mst_rsp_i.a_ready;
     assign mst_d_hs = mst_rsp_i.d_valid && mst_req_o.d_ready;
 
@@ -118,14 +121,11 @@ module tl_fragmenter #(
     // Which message
     // ----------------------------------------------------------------------------------------------
 
-    // `active`: a message is being split. `offer`: the master offers the first beat of one to
-    // split. `split_a`: A carries fragments. `split_d`: D carries their responses, from when the
-    // first fragment may go, so nothing else is in flight.
-    assign active  = (sent_q != '0);
-    assign offer   = !active &&
-                     slv_req_i.a_valid &&
-                     !slv_busy &&
-                     splits(slv_req_i.a.opcode, slv_req_i.a.size);
+    // `active`: a message is being split. `offer`: the master offers the first beat of one larger
+    // than `MaxSize`. `split_a`: A carries fragments. `split_d`: D carries their responses, from
+    // when the first fragment may go, so nothing else is in flight.
+    assign active = (sent_q != '0);
+    assign offer = !active && slv_req_i.a_valid && !slv_busy && (int'(slv_req_i.a.size) > MaxSize);
     assign split_a = active || offer;
     assign split_d = active || (offer && (in_flight_q == '0));
 
@@ -139,11 +139,12 @@ module tl_fragmenter #(
                        };
     assign msg_put   = a_opcode_has_data(msg.op);
     assign msg_get   = (msg.op == Get);
+    assign msg_deny  = (msg.op == ArithmeticData) || (msg.op == LogicalData);
     // Sizes above `Cfg.MaxSize` are illegal; clamp them to keep the shift in range.
     assign msg_bytes = bytes_t'(1) <<
                        ((int'(msg.size) > Cfg.MaxSize) ? Cfg.MaxSize : int'(msg.size));
 
-    assign msg_load = offer && mst_a_hs;
+    assign msg_load = offer && slv_a_hs;
     `CHL_FFL(msg_q, msg, msg_load, '0)
 
     // ----------------------------------------------------------------------------------------------
@@ -164,7 +165,11 @@ module tl_fragmenter #(
       if (split_a) begin
         mst_req_o.a.size    = size_t'(MaxSize);
         mst_req_o.a.address = msg.address + addr_t'(sent_q & ~bytes_t'(FragBytes - 1));
-        if (msg_put || offer) begin
+        if (msg_deny) begin
+          // Taken from the master, never sent on.
+          mst_req_o.a_valid = 1'b0;
+          slv_rsp_o.a_ready = a_open;
+        end else if (msg_put || offer) begin
           // A Put's beats, and the first fragment of a Get or Intent, are the master's.
           mst_req_o.a_valid = slv_req_i.a_valid && a_open;
           slv_rsp_o.a_ready = mst_rsp_i.a_ready && a_open;
@@ -192,7 +197,7 @@ module tl_fragmenter #(
                                             int'(mst_rsp_i.d.size)) -
                                1));
     // A Put's or Intent's acks before the last fragment's are taken here, not passed on.
-    assign d_drop   = split_d && !msg_get && (answered_q + FragBytes != msg_bytes);
+    assign d_drop   = split_d && !msg_get && !msg_deny && (answered_q + FragBytes != msg_bytes);
     // A Get keeps its first fragment's `denied`; a Put or Intent is denied if any fragment is.
     assign d_denied = msg_get ? ((answered_q == '0) ? mst_rsp_i.d.denied : denied_q) :
                       (denied_q || mst_rsp_i.d.denied);
@@ -200,7 +205,16 @@ module tl_fragmenter #(
     always_comb begin
       slv_rsp_o.d       = mst_rsp_i.d;
       slv_rsp_o.d_valid = mst_rsp_i.d_valid && !d_drop;
-      if (split_d) begin
+      if (split_d && msg_deny) begin
+        // The denied atomic's response, from its first beat on.
+        slv_rsp_o.d         = '0;
+        slv_rsp_o.d.opcode  = AccessAckData;
+        slv_rsp_o.d.size    = msg.size;
+        slv_rsp_o.d.source  = msg.source;
+        slv_rsp_o.d.denied  = 1'b1;
+        slv_rsp_o.d.corrupt = 1'b1;
+        slv_rsp_o.d_valid   = active;
+      end else if (split_d) begin
         slv_rsp_o.d.size    = msg.size;
         slv_rsp_o.d.denied  = d_denied;
         // A denied data beat must be corrupt (§4.4); an ack carries no `corrupt`.
@@ -213,14 +227,18 @@ module tl_fragmenter #(
     // Counters
     // ----------------------------------------------------------------------------------------------
 
+    assign a_step = split_a && (msg_deny ? slv_a_hs : mst_a_hs);
+
     always_comb begin
       sent_d     = sent_q;
       answered_d = answered_q;
       denied_d   = denied_q;
-      // A Put sends a beat at a time, a Get or Intent a fragment; a Get's response comes back a
-      // beat at a time, a Put's or Intent's a fragment.
-      if (split_a && mst_a_hs) sent_d = sent_q + (msg_put ? Cfg.DataWidth : FragBytes);
-      if (split_d && mst_d_hs) begin
+      // A Put or denied atomic moves a beat at a time on A, a Get or Intent a fragment. On D, a
+      // Get's response or a denied atomic's moves a beat at a time, a Put's or Intent's a fragment.
+      if (a_step) sent_d = sent_q + (msg_put ? Cfg.DataWidth : FragBytes);
+      if (msg_deny && split_d && slv_d_hs) begin
+        answered_d = answered_q + Cfg.DataWidth;
+      end else if (split_d && mst_d_hs) begin
         answered_d = answered_q + (msg_get ? Cfg.DataWidth : FragBytes);
         denied_d   = d_denied;
       end

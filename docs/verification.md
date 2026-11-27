@@ -170,7 +170,7 @@ builds only): a run that exceeds its `MaxCycles` fails. To let error phases run,
 | `tb_tl_source_remap` | `tl_source_remap` with 1, 3 and 8 IDs, on TL-UH and TL-UL (one point each), behind a 4-port `tl_mux` on an out-of-order memory: data correct per port, at most `NumIds` in flight and A stalls when all are taken. A second remapper on `tl_comb_slave` gets responses in the cycle of the first A beat, and (TL-UH) Put bursts acked before their last beat |
 | `tb_tl_fifo` | `tl_fifo` with depth 0, 1 and 4 (one point each) on a memory that holds two requests: data correct, each FIFO fills to exactly its depth, latency 1 per channel (0 for wires) |
 | `tb_tl_cdc` | `tl_cdc` with the manager clock at 3.1, 10.3 and 27 ns against 10 ns (one point each): data correct, checkers silent in both domains, no beat lost |
-| `tb_tl_fragmenter` | `tl_fragmenter` splitting 32-byte bursts to 4 and 8 bytes, and as wires (one point each). On an out-of-order memory: data correct, every message the right number of fragments. On a slave that denies 20% of responses: a response is denied or corrupt exactly if a fragment was. On `tl_comb_slave`: same-cycle responses and early Put acks. A 32-byte Get, Put and Intent each take `2**(5 - MaxSize)` fragments and one response |
+| `tb_tl_fragmenter` | `tl_fragmenter` splitting 32-byte bursts to 4 and 8 bytes, and as wires (one point each). On an out-of-order memory: data correct, every message the right number of fragments. On a slave that denies 20% of responses: a response is denied or corrupt exactly if a fragment was. On `tl_comb_slave`: same-cycle responses and early Put acks. A 32-byte Get, Put and Intent each take `2**(5 - MaxSize)` fragments and one response; a 32-byte atomic gets 8 denied, corrupt beats and never reaches the slave |
 | `tb_tl_to_mem` | `tl_to_mem` on `mem_model`, on TL-UH (bursts up to exactly `MaxSize`) and TL-UL: data correct for all opcodes of the level, atomics denied, credit and descriptor limits reached, one beat per cycle with an ideal memory |
 
 These were checked by breaking the DUT or the VIP. `tb_tl_cut`: bypassing the cuts fails the latency
@@ -191,8 +191,8 @@ entry too many on A, or a D FIFO that drops beats each fails. `tb_tl_cdc`: clock
 a FIFO from the wrong domain, or a D FIFO that drops beats, each fails. `tb_tl_fragmenter`: not
 waiting for the previous fragment or for earlier requests, a missing address offset, not restoring
 the response size, not merging acks, dropping an earlier fragment's denial, a Get's `denied`
-changing mid-burst, or treating D as the split message's before its first fragment may go each
-fails. Beat counters one bit
+changing mid-burst, treating D as the split message's before its first fragment may go, or
+forwarding or not marking corrupt an oversized atomic each fails. Beat counters one bit
 narrower than `MaxSize` needs fail `tb_tl_err_slv` and `tb_tl_to_mem`, and treating TL-UH links as
 single-beat fails every module with burst logic. A random master that ignores `MaxSize` fails the
 TL-UL points through the checkers, and a checker that bounds the size by `SizeWidth` instead fails
