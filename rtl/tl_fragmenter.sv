@@ -52,173 +52,154 @@ module tl_fragmenter #(
     assign mst_req_o = slv_req_i;
     assign slv_rsp_o = mst_rsp_i;
   end else begin : gen_fragment
-    localparam int unsigned FragBeats = 2 ** (MaxSize - LgBus); // data beats per fragment
-    localparam int unsigned FragW     = Cfg.MaxSize - MaxSize;  // log2 of the most fragments
-    localparam int unsigned BeatW     = (MaxSize > LgBus) ? (MaxSize - LgBus) : 1;
+    localparam int unsigned FragBytes = 2 ** MaxSize;
     localparam int unsigned NumSrc    = 2 ** Cfg.MstWidth;
 
-    typedef logic [FragW-1:0] frag_t;
-    typedef logic [BeatW-1:0] beat_t;
-    typedef logic [$clog2(NumSrc+1)-1:0] outst_t;
-    typedef logic [tl_beat_cnt_width(MstCfg)-1:0] cnt_t;
+    // A byte offset into the message being split, from 0 up to its size.
+    typedef logic [Cfg.MaxSize:0] bytes_t;
+    typedef logic [$clog2(NumSrc+1)-1:0] count_t;
+    typedef logic [tl_beat_cnt_width(MstCfg)-1:0] beat_t;
 
-    // Control fields of the message being split.
+    // Control fields of a message.
     typedef struct packed {
       a_opcode_e  op;
       logic [2:0] param;
       size_t      size;
       source_t    source;
       addr_t      address;
-    } hdr_t;
+    } msg_t;
 
     function automatic logic splits(input a_opcode_e op, input size_t size);
       return (int'(size) > MaxSize) && (op != ArithmeticData) && (op != LogicalData);
     endfunction
 
-    // ----------------------------------------------------------------------------------------------
-    // State
-    // ----------------------------------------------------------------------------------------------
+    // The message being split.
+    msg_t   msg, msg_q;             // control fields: from the master's beat, then stored
+    bytes_t msg_bytes;              // size in bytes
+    logic   msg_put, msg_get;       // a Put (data on A), a Get (data on D)
+    bytes_t sent_d, sent_q;         // bytes sent on the manager port's A; 0 while none is split
+    bytes_t answered_d, answered_q; // bytes answered on its D
+    logic   denied_d, denied_q;     // Get: first fragment denied. Put, Intent: any fragment denied.
 
-    logic   frag_d, frag_q;     // a message is being split
-    hdr_t   hdr_d, hdr_q;
-    frag_t  a_frag_d, a_frag_q; // fragment on A
-    beat_t  a_beat_d, a_beat_q; // its beat
-    logic   a_done_d, a_done_q; // all fragments sent
-    frag_t  d_frag_d, d_frag_q; // fragment whose response is on D
-    logic   d_done_d, d_done_q; // all responses taken
-    logic   deny_d, deny_q;     // Get: first fragment denied. Put, Intent: any denied.
-    outst_t outst_d, outst_q;   // requests on the manager port not answered yet
-    cnt_t   d_cnt_d, d_cnt_q;   // beats of the manager port's D message so far
+    // The manager port.
+    count_t in_flight_d, in_flight_q; // requests sent and not yet answered
+    beat_t  d_beat_d, d_beat_q;       // beat of the response on D
 
-    // ----------------------------------------------------------------------------------------------
-    // Which message is on A
-    // ----------------------------------------------------------------------------------------------
+    logic slv_busy, slv_a_hs, mst_a_hs, mst_d_hs, msg_load;
+    logic active, offer, split_a, split_d, frag_first, mst_first, a_open;
+    logic d_last, d_drop, d_denied;
 
-    logic  up_busy, up_hs, mst_busy, mst_a_hs, mst_d_hs;
-    logic  start, split, d_split, is_put, is_get, go;
-    logic  d_last, deny_out, merge;
-    hdr_t  hdr;
-    frag_t last_frag;
-    beat_t last_beat;
-    addr_t offset;
-
-    assign up_hs    = slv_req_i.a_valid && slv_rsp_o.a_ready;
+    assign slv_a_hs = slv_req_i.a_valid && slv_rsp_o.a_ready;
     assign mst_a_hs = mst_req_o.a_valid && mst_rsp_i.a_ready;
     assign mst_d_hs = mst_rsp_i.d_valid && mst_req_o.d_ready;
 
-    // A new message to split is on offer; `split`: one is under way or on offer. D carries its
-    // responses only once its first fragment may go: until then, earlier requests are answered.
-    assign start   = !frag_q &&
-                     slv_req_i.a_valid &&
-                     !up_busy &&
-                     splits(slv_req_i.a.opcode, slv_req_i.a.size);
-    assign split   = frag_q || start;
-    assign d_split = frag_q || (start && go);
-
-    assign hdr    = frag_q ? hdr_q :
-                    '{
-                        op:      slv_req_i.a.opcode,
-                        param:   slv_req_i.a.param,
-                        size:    slv_req_i.a.size,
-                        source:  slv_req_i.a.source,
-                        address: slv_req_i.a.address
-                    };
-    assign is_put = a_opcode_has_data(hdr.op);
-    assign is_get = (hdr.op == Get);
-
-    // log2 of the message's fragments. Sizes above `Cfg.MaxSize` are illegal; clamp them so the
-    // shift stays in range.
-    int unsigned lg_frags;
-    assign lg_frags  = ((int'(hdr.size) > Cfg.MaxSize) ? Cfg.MaxSize : int'(hdr.size)) - MaxSize;
-    assign last_frag = frag_t'((1 << lg_frags) - 1);
-    assign last_beat = is_put ? beat_t'(FragBeats - 1) : '0;
-    assign offset    = addr_t'(a_frag_q) << MaxSize;
-
-    // A fragment starts once nothing is in flight: the previous fragment, or any earlier request.
-    assign go = (a_beat_q != '0) || (outst_q == '0);
-
+    // `slv_busy`: the master's message is past its first beat.
     tl_burst_lock #(
       .Cfg  (Cfg),
       .sel_t(logic)
-    ) i_up_lock (
+    ) i_slv_lock (
       .clk_i     (clk_i),
       .rst_ni    (rst_ni),
-      .hs_i      (up_hs),
+      .hs_i      (slv_a_hs),
       .has_data_i(a_opcode_has_data(slv_req_i.a.opcode)),
       .size_i    (slv_req_i.a.size),
       .sel_i     (1'b0),
-      .busy_o    (up_busy),
+      .busy_o    (slv_busy),
       .sel_o     ()
     );
 
-    tl_burst_lock #(
-      .Cfg  (MstCfg),
-      .sel_t(logic)
-    ) i_mst_lock (
-      .clk_i     (clk_i),
-      .rst_ni    (rst_ni),
-      .hs_i      (mst_a_hs),
-      .has_data_i(a_opcode_has_data(mst_req_o.a.opcode)),
-      .size_i    (mst_req_o.a.size),
-      .sel_i     (1'b0),
-      .busy_o    (mst_busy),
-      .sel_o     ()
-    );
+    // ----------------------------------------------------------------------------------------------
+    // Which message
+    // ----------------------------------------------------------------------------------------------
+
+    // `active`: a message is being split. `offer`: the master offers the first beat of one to
+    // split. `split_a`: A carries fragments. `split_d`: D carries their responses, from when the
+    // first fragment may go, so nothing else is in flight.
+    assign active  = (sent_q != '0);
+    assign offer   = !active &&
+                     slv_req_i.a_valid &&
+                     !slv_busy &&
+                     splits(slv_req_i.a.opcode, slv_req_i.a.size);
+    assign split_a = active || offer;
+    assign split_d = active || (offer && (in_flight_q == '0));
+
+    assign msg       = active ? msg_q :
+                       '{
+                           op:      slv_req_i.a.opcode,
+                           param:   slv_req_i.a.param,
+                           size:    slv_req_i.a.size,
+                           source:  slv_req_i.a.source,
+                           address: slv_req_i.a.address
+                       };
+    assign msg_put   = a_opcode_has_data(msg.op);
+    assign msg_get   = (msg.op == Get);
+    // Sizes above `Cfg.MaxSize` are illegal; clamp them to keep the shift in range.
+    assign msg_bytes = bytes_t'(1) <<
+                       ((int'(msg.size) > Cfg.MaxSize) ? Cfg.MaxSize : int'(msg.size));
+
+    assign msg_load = offer && mst_a_hs;
+    `CHL_FFL(msg_q, msg, msg_load, '0)
 
     // ----------------------------------------------------------------------------------------------
     // A
     // ----------------------------------------------------------------------------------------------
 
+    // A fragment's first beat waits until nothing is in flight: for the first fragment, the
+    // master's earlier requests; for the others, the previous fragment, which has the same source.
+    assign frag_first = ((sent_q & bytes_t'(FragBytes - 1)) == '0);
+    assign a_open     = !frag_first || (in_flight_q == '0);
+    // The first beat of a request on the manager port: a fragment's, or a passed-on message's.
+    assign mst_first  = split_a ? frag_first : !slv_busy;
+
     always_comb begin
       mst_req_o.a       = slv_req_i.a;
       mst_req_o.a_valid = slv_req_i.a_valid;
       slv_rsp_o.a_ready = mst_rsp_i.a_ready;
-      if (split) begin
+      if (split_a) begin
         mst_req_o.a.size    = size_t'(MaxSize);
-        mst_req_o.a.address = hdr.address + offset;
-        // Once all fragments are sent, the last is unanswered, so `go` holds A until the end.
-        if (is_put || start) begin
-          // A Put's beats, or a Get's or Intent's first fragment, come from the master.
-          mst_req_o.a_valid = slv_req_i.a_valid && go;
-          slv_rsp_o.a_ready = mst_rsp_i.a_ready && go;
+        mst_req_o.a.address = msg.address + addr_t'(sent_q & ~bytes_t'(FragBytes - 1));
+        if (msg_put || offer) begin
+          // A Put's beats, and the first fragment of a Get or Intent, are the master's.
+          mst_req_o.a_valid = slv_req_i.a_valid && a_open;
+          slv_rsp_o.a_ready = mst_rsp_i.a_ready && a_open;
         end else begin
-          // A Get's or Intent's later fragments come from the stored request.
-          mst_req_o.a.opcode  = hdr_q.op;
-          mst_req_o.a.param   = hdr_q.param;
-          mst_req_o.a.source  = hdr_q.source;
+          // The other fragments of a Get or Intent come from the stored message.
+          mst_req_o.a.opcode  = msg_q.op;
+          mst_req_o.a.param   = msg_q.param;
+          mst_req_o.a.source  = msg_q.source;
           mst_req_o.a.mask    = '1;
           mst_req_o.a.data    = '0;
           mst_req_o.a.corrupt = 1'b0;
-          mst_req_o.a_valid   = go;
+          mst_req_o.a_valid   = a_open;
           slv_rsp_o.a_ready   = 1'b0;
         end
       end
-      // A Put's or Intent's acks before the last fragment's are taken here.
-      mst_req_o.d_ready = slv_req_i.d_ready || merge;
+      mst_req_o.d_ready = slv_req_i.d_ready || d_drop;
     end
 
     // ----------------------------------------------------------------------------------------------
     // D
     // ----------------------------------------------------------------------------------------------
 
-    assign d_last   = (d_cnt_q ==
-                       cnt_t'(tl_msg_beats(MstCfg, d_opcode_has_data(mst_rsp_i.d.opcode),
-                                           int'(mst_rsp_i.d.size)) -
-                              1));
-    assign merge    = d_split && !is_get && (d_frag_q != last_frag);
-    assign deny_out = is_get ? ((d_frag_q == '0) ? mst_rsp_i.d.denied : deny_q) :
-                      (deny_q || mst_rsp_i.d.denied);
+    assign d_last   = (d_beat_q ==
+                       beat_t'(tl_msg_beats(MstCfg, d_opcode_has_data(mst_rsp_i.d.opcode),
+                                            int'(mst_rsp_i.d.size)) -
+                               1));
+    // A Put's or Intent's acks before the last fragment's are taken here, not passed on.
+    assign d_drop   = split_d && !msg_get && (answered_q + FragBytes != msg_bytes);
+    // A Get keeps its first fragment's `denied`; a Put or Intent is denied if any fragment is.
+    assign d_denied = msg_get ? ((answered_q == '0) ? mst_rsp_i.d.denied : denied_q) :
+                      (denied_q || mst_rsp_i.d.denied);
 
     always_comb begin
       slv_rsp_o.d       = mst_rsp_i.d;
-      slv_rsp_o.d_valid = mst_rsp_i.d_valid;
-      if (d_split) begin
-        slv_rsp_o.d.size    = hdr.size;
-        slv_rsp_o.d.denied  = deny_out;
+      slv_rsp_o.d_valid = mst_rsp_i.d_valid && !d_drop;
+      if (split_d) begin
+        slv_rsp_o.d.size    = msg.size;
+        slv_rsp_o.d.denied  = d_denied;
         // A denied data beat must be corrupt (§4.4); an ack carries no `corrupt`.
         slv_rsp_o.d.corrupt = d_opcode_has_data(mst_rsp_i.d.opcode) &&
-                              (mst_rsp_i.d.corrupt || mst_rsp_i.d.denied || deny_out);
-        if (merge) slv_rsp_o.d_valid = 1'b0;
+                              (mst_rsp_i.d.corrupt || mst_rsp_i.d.denied || d_denied);
       end
     end
 
@@ -227,71 +208,40 @@ module tl_fragmenter #(
     // ----------------------------------------------------------------------------------------------
 
     always_comb begin
-      frag_d   = frag_q;
-      hdr_d    = hdr_q;
-      a_frag_d = a_frag_q;
-      a_beat_d = a_beat_q;
-      a_done_d = a_done_q;
-      d_frag_d = d_frag_q;
-      d_done_d = d_done_q;
-      deny_d   = deny_q;
-
-      if (start && mst_a_hs) begin
-        frag_d = 1'b1;
-        hdr_d  = hdr;
+      sent_d     = sent_q;
+      answered_d = answered_q;
+      denied_d   = denied_q;
+      // A Put sends a beat at a time, a Get or Intent a fragment; a Get's response comes back a
+      // beat at a time, a Put's or Intent's a fragment.
+      if (split_a && mst_a_hs) sent_d = sent_q + (msg_put ? Cfg.DataWidth : FragBytes);
+      if (split_d && mst_d_hs) begin
+        answered_d = answered_q + (msg_get ? Cfg.DataWidth : FragBytes);
+        denied_d   = d_denied;
       end
-      if (split && mst_a_hs) begin
-        if (a_beat_q == last_beat) begin
-          a_beat_d = '0;
-          if (a_frag_q == last_frag) a_done_d = 1'b1;
-          else a_frag_d = a_frag_q + 1;
-        end else begin
-          a_beat_d = a_beat_q + 1;
-        end
-      end
-      if (d_split && mst_d_hs) begin
-        if (is_get) begin
-          if ((d_frag_q == '0) && (d_cnt_q == '0)) deny_d = mst_rsp_i.d.denied;
-        end else begin
-          deny_d = deny_q || mst_rsp_i.d.denied;
-        end
-        if (d_last) begin
-          if (d_frag_q == last_frag) d_done_d = 1'b1;
-          else d_frag_d = d_frag_q + 1;
-        end
-      end
-      // Done once all fragments are sent and answered, in either order.
-      if (a_done_d && d_done_d) begin
-        frag_d   = 1'b0;
-        a_frag_d = '0;
-        a_done_d = 1'b0;
-        d_frag_d = '0;
-        d_done_d = 1'b0;
-        deny_d   = 1'b0;
+      // Done once all of it is sent and answered, in either order.
+      if ((sent_d == msg_bytes) && (answered_d == msg_bytes)) begin
+        sent_d     = '0;
+        answered_d = '0;
+        denied_d   = 1'b0;
       end
     end
 
     always_comb begin
-      outst_d = outst_q;
-      if (mst_a_hs && !mst_busy) outst_d = outst_d + 1;
-      if (mst_d_hs && d_last) outst_d = outst_d - 1;
+      in_flight_d = in_flight_q;
+      if (mst_a_hs && mst_first) in_flight_d = in_flight_d + 1;
+      if (mst_d_hs && d_last) in_flight_d = in_flight_d - 1;
     end
 
     always_comb begin
-      d_cnt_d = d_cnt_q;
-      if (mst_d_hs) d_cnt_d = d_last ? '0 : d_cnt_q + 1;
+      d_beat_d = d_beat_q;
+      if (mst_d_hs) d_beat_d = d_last ? '0 : d_beat_q + 1;
     end
 
-    `CHL_FF(frag_q, frag_d, 1'b0)
-    `CHL_FF(hdr_q, hdr_d, '0)
-    `CHL_FF(a_frag_q, a_frag_d, '0)
-    `CHL_FF(a_beat_q, a_beat_d, '0)
-    `CHL_FF(a_done_q, a_done_d, 1'b0)
-    `CHL_FF(d_frag_q, d_frag_d, '0)
-    `CHL_FF(d_done_q, d_done_d, 1'b0)
-    `CHL_FF(deny_q, deny_d, 1'b0)
-    `CHL_FF(outst_q, outst_d, '0)
-    `CHL_FF(d_cnt_q, d_cnt_d, '0)
+    `CHL_FF(sent_q, sent_d, '0)
+    `CHL_FF(answered_q, answered_d, '0)
+    `CHL_FF(denied_q, denied_d, 1'b0)
+    `CHL_FF(in_flight_q, in_flight_d, '0)
+    `CHL_FF(d_beat_q, d_beat_d, '0)
   end
 
 endmodule
