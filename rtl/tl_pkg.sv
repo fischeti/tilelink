@@ -179,10 +179,11 @@ package tl_pkg;
     return c;
   endfunction
 
-  /// Config of the manager port of a `tl_atomics`: TL-UL, since atomics and hints end there.
+  /// Config of the manager port of a `tl_atomics`. Atomics and hints end there: TL-UL on a link
+  /// without bursts, else TL-UH that carries only Get and Put.
   function automatic tl_cfg_t tl_atomics_cfg(input tl_cfg_t cfg);
     tl_cfg_t c = cfg;
-    c.Level = UL;
+    if (!tl_has_bursts(cfg)) c.Level = UL;
     return c;
   endfunction
 

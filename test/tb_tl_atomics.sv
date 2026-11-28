@@ -1,8 +1,9 @@
-// Test for `tl_atomics`, once per swept `DataWidth` (bytes), in front of an out-of-order
-// `tl_sim_mem` that has no atomics.
-//   * A random master sends every TL-UH opcode at every size up to a beat, 4 in flight, with
-//     random parameters and data: the scoreboard checks every atomic's old value and the memory
-//     after it, and the checker on the TL-UL side sees only Get and Put.
+// Test for `tl_atomics`, once per swept `DataWidth` (bytes) and with or without bursts, in front of
+// an out-of-order `tl_sim_mem` that has no atomics.
+//   * A random master sends every TL-UH opcode, 4 in flight, with random parameters and data: the
+//     scoreboard checks every atomic's old value and the memory after it, Get and Put bursts pass
+//     through, an atomic larger than a beat comes back denied, and only Get and Put reach the
+//     memory.
 //   * No other request reaches the memory between an atomic's Get and Put.
 //   * Denials: a second adapter on `tl_err_slv`. Every response is denied except the HintAcks
 //     answered here, and a denied Get skips its Put.
@@ -18,9 +19,12 @@ module tb_tl_atomics;
 
   (* astli_sweep = "4, 8" *)
   parameter int unsigned DataWidth = 4;
+  // 1: bursts of up to 32 bytes. 0: one beat per message, so the memory side is TL-UL.
+  (* astli_sweep = "0, 1" *)
+  parameter bit Bursts = 1'b0;
 
   localparam tl_cfg_t Cfg    = tl_uh_cfg(.data_width(DataWidth), .size_width(3), .mst_width(2),
-                                         .max_size($clog2(DataWidth)));
+                                         .max_size(Bursts ? 5 : $clog2(DataWidth)));
   localparam tl_cfg_t MstCfg = tl_atomics_cfg(Cfg);
   `TL_TYPEDEF_ALL(tl, Cfg)
   `TL_TYPEDEF_ALL(mst, MstCfg)
@@ -101,13 +105,16 @@ module tb_tl_atomics;
     .tl_rsp_i(dn_rsp)
   );
 
-  // Requests by opcode on the master side. On the memory side: requests in flight, and requests
-  // that arrive while an atomic's Get or Put is in flight or start one while another is.
+  // Requests by opcode on the master side. On the memory side, by message: requests in flight, and
+  // requests that arrive while an atomic's Get or Put is in flight or start one while another is.
   int unsigned n_op[8];
+  int unsigned n_dn_local;                 // atomics and Intents that reached a slave
+  int unsigned n_up_denied;                // denied responses to the master on the memory path
   int unsigned dn_in_flight, n_overlap;
-  bit          rmw;               // an atomic's Get or Put is in flight
+  bit          rmw;                        // an atomic's Get or Put is in flight
   logic [Cfg.MstWidth-1:0] rmw_src;
-  bit up_atomic[2**Cfg.MstWidth]; // this source's request on the master side is an atomic
+  bit          up_atomic[2**Cfg.MstWidth]; // this source's request on the master side is an atomic
+  int unsigned dn_a_left, dn_d_left;       // beats left of the memory side's A and D messages
   initial forever @(posedge clk) begin
     if (rst_n) begin
       automatic int unsigned f = dn_in_flight;
@@ -116,18 +123,31 @@ module tb_tl_atomics;
         up_atomic[up_req.a.source] = a_opcode_is_atomic(up_req.a.opcode);
       end
       if (dn_rsp.d_valid && dn_req.d_ready) begin
-        f--;
-        if (rmw && (dn_rsp.d.source == rmw_src)) rmw = 1'b0;
+        if (dn_d_left == 0) dn_d_left = tl_num_beats(
+            d_opcode_has_data(dn_rsp.d.opcode), int'(dn_rsp.d.size), MstCfg.DataWidth
+        );
+        dn_d_left--;
+        if (dn_d_left == 0) begin
+          f--;
+          if (rmw && (dn_rsp.d.source == rmw_src)) rmw = 1'b0;
+        end
       end
-      if (dn_req.a_valid && dn_rsp.a_ready) begin
-        // An atomic's Get or Put carries the atomic's source.
+      if (up_rsp.d_valid && up_req.d_ready && up_rsp.d.denied) n_up_denied++;
+      if (dn_req.a_valid &&
+          dn_rsp.a_ready &&
+          (a_opcode_is_atomic(dn_req.a.opcode) || (dn_req.a.opcode == Intent))) n_dn_local++;
+      if (dn_req.a_valid && dn_rsp.a_ready && (dn_a_left == 0)) begin
+        // A new message. An atomic's Get or Put carries the atomic's source.
         if (rmw || (up_atomic[dn_req.a.source] && (f != 0))) n_overlap++;
         if (up_atomic[dn_req.a.source]) begin
           rmw     = 1'b1;
           rmw_src = dn_req.a.source;
         end
         f++;
+        dn_a_left = tl_num_beats(a_opcode_has_data(dn_req.a.opcode), int'(dn_req.a.size),
+                                 MstCfg.DataWidth);
       end
+      if (dn_req.a_valid && dn_rsp.a_ready) dn_a_left--;
       dn_in_flight = f;
     end
   end
@@ -200,6 +220,9 @@ module tb_tl_atomics;
           e_up_rsp.a_ready &&
           a_opcode_has_data(e_up_req.a.opcode) &&
           !a_opcode_is_atomic(e_up_req.a.opcode)) e_up_puts++;
+      if (e_dn_req.a_valid &&
+          e_dn_rsp.a_ready &&
+          (a_opcode_is_atomic(e_dn_req.a.opcode) || (e_dn_req.a.opcode == Intent))) n_dn_local++;
       if (e_dn_req.a_valid && e_dn_rsp.a_ready && a_opcode_has_data(e_dn_req.a.opcode)) e_dn_puts++;
     end
   end
@@ -210,11 +233,22 @@ module tb_tl_atomics;
 
   typedef tl_a_beat #(.Cfg(Cfg)) a_beat_t;
   typedef tl_d_beat #(.Cfg(Cfg)) d_beat_t;
-  // Every opcode; a 64-byte range makes atomics hit earlier writes; no overlap in flight.
-  typedef tl_rand_master #(.Cfg(Cfg), .TA(TA), .TT(TT), .AddrSpaceBytes(64), .MaxOutstanding(4),
+  // Every opcode; a small range (64 bytes, 256 with bursts) makes atomics hit earlier writes; no
+  // overlap in flight.
+  typedef tl_rand_master #(.Cfg(Cfg), .TA(TA), .TT(TT), .AddrSpaceBytes(Bursts ? 256 : 64), .MaxOutstanding(4),
                            .NoAddrOverlap(1'b1), .MaxDStall(2)) master_t;
   typedef tl_monitor #(.Cfg(Cfg), .TA(TA), .TT(TT)) monitor_t;
-  typedef tl_scoreboard #(.Cfg(Cfg)) scoreboard_t;
+  typedef tl_scoreboard #(.Cfg(Cfg)) base_sb_t;
+
+  // An atomic larger than a beat is denied.
+  class scoreboard_t extends base_sb_t;
+    function new(mailbox #(a_beat_t) a_mbx, mailbox #(d_beat_t) d_mbx);
+      super.new(a_mbx, d_mbx);
+    endfunction
+    virtual function bit expect_denied(input a_beat_t a0);
+      return a_opcode_is_atomic(a0.opcode) && (int'(a0.size) > $clog2(DataWidth));
+    endfunction
+  endclass
 
   mailbox #(a_beat_t) a_mbx;
   mailbox #(d_beat_t) d_mbx;
@@ -310,6 +344,8 @@ module tb_tl_atomics;
     assert ((e_bad_deny == 0) && (e_dn_puts == e_up_puts))
       else $error("denials: %0d responses denied wrongly, %0d Puts reached the error slave for %0d",
                   e_bad_deny, e_dn_puts, e_up_puts);
+    assert (n_dn_local == 0) else $error("%0d atomics or Intents reached a slave", n_dn_local);
+    assert (!Bursts || (n_up_denied > 0)) else $error("no atomic larger than a beat was denied");
     assert (n_overlap == 0)
       else $error("%0d requests reached the memory during an atomic's Get and Put", n_overlap);
 

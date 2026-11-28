@@ -81,7 +81,8 @@ Not checked yet: `param` values.
 - `tl_driver` drives one side of a `virtual tl_if`, or watches it. Outputs change `TA` after the
   clock edge, inputs are sampled at `TT`.
 - `tl_rand_master` sends legal random requests for the link's level, at most `MaxBurstBeats` and
-  `Cfg.MaxSize`, with random atomic and hint parameters and data on every byte lane. Each takes a
+  `Cfg.MaxSize`, with random atomic and hint parameters and data on every byte lane. With
+  `NoAddrOverlap` and no room left in its window, it waits a cycle per try. Each takes a
   free source ID, so `MaxOutstanding`
   requests can be in flight. Responses may come in any order. With `NoAddrOverlap`, no two
   requests in flight touch the same bytes. `AddrBase` and `AddrSpaceBytes` set its address window,
@@ -173,7 +174,7 @@ builds only): a run that exceeds its `MaxCycles` fails. To let error phases run,
 | `tb_tl_fifo` | `tl_fifo` with depth 0, 1 and 4 (one point each) on a memory that holds two requests: data correct, each FIFO fills to exactly its depth, latency 1 per channel (0 for wires) |
 | `tb_tl_cdc` | `tl_cdc` with the manager clock at 3.1, 10.3 and 27 ns against 10 ns (one point each): data correct, checkers silent in both domains, no beat lost |
 | `tb_tl_fragmenter` | `tl_fragmenter` splitting 32-byte bursts to 4 and 8 bytes, and as wires (one point each). On an out-of-order memory: data correct, every message the right number of fragments. On a slave that denies 20% of responses: a response is denied or corrupt exactly if a fragment was. On `tl_comb_slave`: same-cycle responses and early Put acks. A 32-byte Get, Put and Intent each take `2**(5 - MaxSize)` fragments and one response; a 32-byte atomic gets 8 denied, corrupt beats and never reaches the slave |
-| `tb_tl_atomics` | `tl_atomics` on 4- and 8-byte buses (one point each) in front of an out-of-order memory: random traffic with every opcode and parameter, every atomic's old value and effect checked by the scoreboard, only Get and Put on the TL-UL side, nothing else at the memory during an atomic. Behind a second adapter, `tl_err_slv`: everything denied except the local HintAcks, and no Put after a denied Get. Directed: signed and unsigned MIN/MAX, and an add that must not carry across byte lanes |
+| `tb_tl_atomics` | `tl_atomics` on 4- and 8-byte buses, with and without bursts (one point each), in front of an out-of-order memory: bursts pass through, atomics larger than a beat come back denied; random traffic with every opcode and parameter, every atomic's old value and effect checked by the scoreboard, only Get and Put on the TL-UL side, nothing else at the memory during an atomic. Behind a second adapter, `tl_err_slv`: everything denied except the local HintAcks, and no Put after a denied Get. Directed: signed and unsigned MIN/MAX, and an add that must not carry across byte lanes |
 | `tb_tl_to_mem` | `tl_to_mem` on `mem_model`, on TL-UH (bursts up to exactly `MaxSize`) and TL-UL: data correct for all opcodes of the level, atomics denied, credit and descriptor limits reached, one beat per cycle with an ideal memory |
 
 These were checked by breaking the DUT or the VIP. `tb_tl_cut`: bypassing the cuts fails the latency
@@ -198,7 +199,8 @@ changing mid-burst, treating D as the split message's before its first fragment 
 forwarding or not marking corrupt an oversized atomic each fails. `tb_tl_atomics`: a wrong ALU
 operation, an unsigned compare for MIN, operands not aligned to the top of the word, returning the
 new value, skipping the Put, writing after a denied Get, a denied response without `corrupt`,
-forwarding Intent, or not waiting for earlier requests before an atomic each fails. Beat counters one bit
+forwarding Intent, not waiting for earlier requests before an atomic, sending an oversized atomic
+to the slave, not taking all its beats, or counting requests in flight by beat each fails. Beat counters one bit
 narrower than `MaxSize` needs fail `tb_tl_err_slv` and `tb_tl_to_mem`, and treating TL-UH links as
 single-beat fails every module with burst logic. A random master that ignores `MaxSize` fails the
 TL-UL points through the checkers, and a checker that bounds the size by `SizeWidth` instead fails
