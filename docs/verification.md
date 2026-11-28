@@ -27,7 +27,7 @@ scope. The checker and the random master take the conformance level and the larg
 | Layer | File | What it does |
 |---|---|---|
 | Checker | `checks/tl_assert.sv` | Protocol checker with struct ports, for binding onto a DUT |
-| Bound checkers | `checks/bind/<module>_bind.sv` | Bind `tl_assert` onto every port of `tl_cut`, `tl_err_slv`, `tl_to_mem`, `tl_demux`, `tl_mux`, `tl_source_remap`, `tl_fifo`, `tl_cdc`, `tl_fragmenter` and `tl_atomics` (array ports through `checks/tl_assert_ports.sv`) |
+| Bound checkers | `checks/bind/<module>_bind.sv` | Bind `tl_assert` onto every port of `tl_cut`, `tl_err_slv`, `tl_to_mem`, `tl_demux`, `tl_mux`, `tl_source_remap`, `tl_fifo`, `tl_cdc`, `tl_fragmenter`, `tl_atomics`, `tl_hint_term` and `tl_uh_to_ul` (array ports through `checks/tl_assert_ports.sv`) |
 | DV package | `vip/tl_test_pkg.sv` | Beat classes, driver, random master and slave, monitor, scoreboard |
 | Memory model | `vip/tl_sim_mem.sv` | Memory slave for end-to-end data checks; several requests, optionally out of order |
 | TB interface | `vip/tl_if.sv` | `tl_if` interface for the class-based driver |
@@ -123,7 +123,8 @@ astli.toml         package, `checks` and `vip` features, build profiles
 include/tilelink/  typedef.svh, assign.svh
 rtl/               tl_pkg.sv, tl_cut.sv, tl_err_slv.sv, tl_demux.sv, tl_mux.sv, tl_xbar.sv,
                    tl_to_mem.sv, tl_source_remap.sv, tl_fifo.sv, tl_cdc.sv, tl_fragmenter.sv,
-                   tl_atomics.sv, tl_burst_lock.sv (burst tracking for the demux and mux)
+                   tl_atomics.sv, tl_hint_term.sv, tl_uh_to_ul.sv,
+                   tl_burst_lock.sv (burst tracking for the demux and mux)
 checks/            protocol checkers and binds (feature `checks`)
 vip/               reusable testbench pieces (feature `vip`)
 test/              this repo's testbenches (`dev`, not exported)
@@ -175,9 +176,10 @@ builds only): a run that exceeds its `MaxCycles` fails. To let error phases run,
 | `tb_tl_source_remap` | `tl_source_remap` with 1, 3 and 8 IDs, on TL-UH and TL-UL (one point each), behind a 4-port `tl_mux` on an out-of-order memory: data correct per port, at most `NumIds` in flight and A stalls when all are taken. A second remapper on `tl_comb_slave` gets responses in the cycle of the first A beat, and (TL-UH) Put bursts acked before their last beat |
 | `tb_tl_fifo` | `tl_fifo` with depth 0, 1 and 4 (one point each) on a memory that holds two requests: data correct, each FIFO fills to exactly its depth, latency 1 per channel (0 for wires) |
 | `tb_tl_cdc` | `tl_cdc` with the manager clock at 3.1, 10.3 and 27 ns against 10 ns (one point each): data correct, checkers silent in both domains, no beat lost |
-| `tb_tl_fragmenter` | `tl_fragmenter` splitting 32-byte bursts to 4 and 8 bytes, and as wires (one point each). On an out-of-order memory: data correct, every message the right number of fragments. On a slave that denies 20% of responses: a response is denied or corrupt exactly if a fragment was. On `tl_comb_slave`: same-cycle responses and early Put acks. A 32-byte Get, Put and Intent each take `2**(5 - MaxSize)` fragments and one response; a 32-byte atomic gets 8 denied, corrupt beats and never reaches the slave |
+| `tb_tl_fragmenter` | `tl_fragmenter` splitting 32-byte bursts to 4 and 8 bytes, and as wires (one point each). On an out-of-order memory: data correct, every message the right number of fragments. On a slave that denies 20% of responses, with every opcode, so large atomics are denied while the master stalls D: a response is denied or corrupt exactly if a fragment was. On `tl_comb_slave`: same-cycle responses and early Put acks. A 32-byte Get, Put and Intent each take `2**(5 - MaxSize)` fragments and one response; a 32-byte atomic gets 8 denied, corrupt beats and never reaches the slave |
 | `tb_tl_atomics` | `tl_atomics` on 4- and 8-byte buses, with and without bursts (one point each), in front of an out-of-order memory: bursts pass through, atomics larger than a beat come back denied; random traffic with every opcode and parameter, every atomic's old value and effect checked by the scoreboard, no atomic at the memory, and Intents reach it. At the memory (`tl_atomics_order_chk`), no Put in flight when an atomic's Get is sent and no overlapping Put before its Put is answered, while other traffic passes. A third adapter with overlapping addresses and no scoreboard: the same order check, and overlapping Puts must wait. Breaking the overlap compare or the Put drain fails every point. Behind a second adapter, `tl_err_slv`: everything denied, and no Put after a denied Get. Directed: signed and unsigned MIN/MAX, and an add that must not carry across byte lanes |
 | `tb_tl_to_mem` | `tl_to_mem` on `mem_model`, on TL-UH (bursts up to exactly `MaxSize`) and TL-UL: data correct for all opcodes of the level, atomics denied, credit and descriptor limits reached, one beat per cycle with an ideal memory |
+| `tb_tl_uh_to_ul` | `tl_uh_to_ul` on 4- and 8-byte buses with 32-byte bursts (one point each). On an out-of-order TL-UL memory with a scoreboard: every TL-UH opcode correct, large atomics denied, every Intent answered with a HintAck, and the TL-UL checker silent, so no burst, atomic or Intent reaches the memory. On `tl_comb_slave`: checkers silent. Directed: a 32-byte Put and Get take 8 or 4 single beats at the memory, a 32-byte Intent none, an atomic a Get and a Put |
 
 These were checked by breaking the DUT or the VIP. `tb_tl_cut`: bypassing the cuts fails the latency
 check, and flipping a data bit fails the scoreboard. `tb_tl_err_slv`: clearing `denied` or `corrupt`,

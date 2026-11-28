@@ -4,7 +4,8 @@
 //     data correct, checkers silent on both sides, every message split into the right number of
 //     fragments. A 32-byte Get and Put each become `2**(5 - MaxSize)` fragments and one response.
 //   * Denials: a random master on a `tl_rand_slave` that denies 20% of responses, out of order:
-//     checkers silent, and a Get with a later fragment denied marks those beats corrupt.
+//     checkers silent, and a Get with a later fragment denied marks those beats corrupt. Every
+//     opcode, so large atomics are denied here while the master stalls D.
 //   * Same-cycle responses: a random master on `tl_comb_slave`, which answers on the first A beat
 //     and acks a Put before its last beat: checkers silent. A 32-byte Intent gets one HintAck, and
 //     a 32-byte atomic is denied without reaching the slave.
@@ -39,9 +40,10 @@ module tb_tl_fragmenter;
     .rst_no(rst_n)
   );
 
-  /// Fragments a message becomes.
+  /// Fragments a message becomes. An atomic above `MaxSize` is denied and becomes none.
   function automatic int unsigned n_frags(input a_opcode_e op, input int unsigned size);
-    if ((op == ArithmeticData) || (op == LogicalData) || (size <= MaxSize)) return 1;
+    if (size <= MaxSize) return 1;
+    if (a_opcode_is_atomic(op)) return 0;
     return 1 << (size - MaxSize);
   endfunction
 
@@ -165,7 +167,8 @@ module tb_tl_fragmenter;
   );
 
   // Denials: a response is denied or has corrupt beats exactly if one of its fragments was denied
-  // (the slave sets `corrupt` only with `denied`), and Gets with only a later fragment denied.
+  // (the slave sets `corrupt` only with `denied`) or it is an atomic above `MaxSize`, and Gets with
+  // only a later fragment denied.
   // Same-cycle: Put acks taken before the Put's last A beat.
   int unsigned n_partial, n_deny_bad, n_early;
   int unsigned r_left, r_corrupt;
@@ -176,6 +179,10 @@ module tb_tl_fragmenter;
       if (dn_rsp[1].d_valid &&
           dn_req[1].d_ready &&
           dn_rsp[1].d.denied) r_deny[dn_rsp[1].d.source] = 1'b1;
+      if (up_req[1].a_valid &&
+          up_rsp[1].a_ready &&
+          a_opcode_is_atomic(up_req[1].a.opcode) &&
+          (int'(up_req[1].a.size) > MaxSize)) r_deny[up_req[1].a.source] = 1'b1;
       if (up_rsp[1].d_valid && up_req[1].d_ready) begin
         if (r_left == 0) r_left = tl_num_beats(d_opcode_has_data(up_rsp[1].d.opcode),
                                                int'(up_rsp[1].d.size), Cfg.DataWidth);
@@ -238,6 +245,9 @@ module tb_tl_fragmenter;
                            .MaxDStall(2)) mem_mst_t;
   typedef tl_rand_master #(.Cfg(Cfg), .TA(TA), .TT(TT), .MemOpsOnly(1'b1), .MaxBurstBeats(8),
                            .MaxOutstanding(4), .MaxDStall(2)) mst_t;
+  // Every opcode: atomics above `MaxSize` are denied here while the master stalls D.
+  typedef tl_rand_master #(.Cfg(Cfg), .TA(TA), .TT(TT), .MaxBurstBeats(8), .MaxOutstanding(4),
+                           .MaxDStall(2)) deny_mst_t;
   typedef tl_rand_slave #(.Cfg(MstCfg), .TA(TA), .TT(TT), .DeniedPct(20), .MaxOutstanding(4),
                           .OutOfOrder(1'b1)) slave_t;
   typedef tl_monitor #(.Cfg(Cfg), .TA(TA), .TT(TT)) monitor_t;
@@ -246,7 +256,8 @@ module tb_tl_fragmenter;
   mailbox #(a_beat_t) a_mbx;
   mailbox #(d_beat_t) d_mbx;
   mem_mst_t           mem_mst;
-  mst_t        deny_mst, comb_mst;
+  deny_mst_t          deny_mst;
+  mst_t        comb_mst;
   slave_t      slv;
   monitor_t    mon;
   scoreboard_t sb;

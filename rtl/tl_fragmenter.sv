@@ -166,9 +166,10 @@ module tl_fragmenter #(
         mst_req_o.a.size    = size_t'(MaxSize);
         mst_req_o.a.address = msg.address + addr_t'(sent_q & ~bytes_t'(FragBytes - 1));
         if (msg_deny) begin
-          // Taken from the master, never sent on.
+          // Taken from the master, never sent on. Its D beats may lag behind; once its A beats are
+          // all taken, the master's next message waits.
           mst_req_o.a_valid = 1'b0;
-          slv_rsp_o.a_ready = a_open;
+          slv_rsp_o.a_ready = a_open && (sent_q != msg_bytes);
         end else if (msg_put || offer) begin
           // A Put's beats, and the first fragment of a Get or Intent, are the master's.
           mst_req_o.a_valid = slv_req_i.a_valid && a_open;

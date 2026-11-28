@@ -31,6 +31,8 @@ Verification status lives in [verification.md](verification.md).
 | `tl_cdc` | Clock-domain crossing, one gray-code FIFO of `Depth` beats per channel |
 | `tl_fragmenter` | Splits Get, Put and Intent above `MaxSize` into aligned fragments, one in flight, and merges the responses; denies atomics above `MaxSize`. A round trip per fragment: for TL-UL or small-burst slaves, not bandwidth |
 | `tl_atomics` | TL-UH to TL-UH, for a slave without atomics: turns single-beat atomics into Get, ALU and Put, and denies larger ones. Get, Put and Intent pass through, bursts included. An atomic waits for earlier Puts, then holds only Puts that overlap it; one atomic at a time |
+| `tl_hint_term` | TL-UH to TL-UH, for a slave without hints: answers each Intent with a HintAck between the slave's D messages; one held at a time |
+| `tl_uh_to_ul` | TL-UH to TL-UL: `tl_hint_term`, `tl_fragmenter` to one beat, then `tl_atomics`. Manager port config `tl_uh_to_ul_cfg(Cfg)` |
 
 ## Planned
 
@@ -44,5 +46,3 @@ Verification status lives in [verification.md](verification.md).
 ### Adapters
 
 - **`tl_width_conv`**: up- and downsizer between data widths.
-- **TL-UH to TL-UL**: `tl_fragmenter` (`MaxSize` = bus word), `tl_atomics`, and a terminator that
-  answers Intents with a HintAck, since TL-UL has no hints.

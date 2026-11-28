@@ -179,6 +179,14 @@ package tl_pkg;
     return c;
   endfunction
 
+  /// Config of the manager port of a `tl_uh_to_ul`: the same widths, TL-UL, one beat per message.
+  function automatic tl_cfg_t tl_uh_to_ul_cfg(input tl_cfg_t cfg);
+    tl_cfg_t c = cfg;
+    c.Level   = UL;
+    c.MaxSize = $clog2(cfg.DataWidth);
+    return c;
+  endfunction
+
   /// Width of a counter that holds the beats of the largest message minus one. At least 1.
   function automatic int unsigned tl_beat_cnt_width(input tl_cfg_t cfg);
     int unsigned lg_bytes = $clog2(cfg.DataWidth);
