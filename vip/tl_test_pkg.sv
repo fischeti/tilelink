@@ -456,6 +456,7 @@ package tl_test_pkg;
     parameter time         TA             = 0ns,
     parameter time         TT             = 0ns,
     parameter int unsigned DeniedPct      = 10, // % of responses with `denied` set
+    parameter int unsigned CorruptPct     = 0,  // % of other data beats with `corrupt` set
     parameter int unsigned MaxStall       = 3,  // max random stall, in cycles
     parameter int unsigned MaxOutstanding = 1,  // max unanswered requests
     parameter bit          OutOfOrder     = 0   // answer requests in random order
@@ -518,7 +519,9 @@ package tl_test_pkg;
           db.source  = ab.source;
           db.sink    = '0;
           db.denied  = deny;
-          db.corrupt = deny && d_opcode_has_data(dop); // denied data must be corrupt
+          // Denied data must be corrupt. No roll at 0%, so other tests keep their random streams.
+          db.corrupt = d_opcode_has_data(dop) &&
+                       (deny || ((CorruptPct > 0) && ($urandom_range(1, 100) <= CorruptPct)));
           db.data    = $urandom;
           drv.send_d(db);
         end

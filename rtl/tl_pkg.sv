@@ -187,6 +187,15 @@ package tl_pkg;
     return c;
   endfunction
 
+  /// Config of the manager port of a `tl_downsizer` to a `data_width`-byte bus. A message larger
+  /// than the narrow bus becomes a burst, so a TL-UL link turns TL-UH.
+  function automatic tl_cfg_t tl_downsizer_cfg(input tl_cfg_t cfg, input int unsigned data_width);
+    tl_cfg_t c = cfg;
+    c.DataWidth = data_width;
+    if (cfg.MaxSize > $clog2(data_width)) c.Level = UH;
+    return c;
+  endfunction
+
   /// Width of a counter that holds the beats of the largest message minus one. At least 1.
   function automatic int unsigned tl_beat_cnt_width(input tl_cfg_t cfg);
     int unsigned lg_bytes = $clog2(cfg.DataWidth);
