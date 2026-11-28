@@ -3,7 +3,6 @@ name = "tilelink"
 sources = ["rtl", "include"]
 include-dirs = ["include"]
 dev = ["test/**"]
-default-top = "tb_tl_cut"
 dev-features = ["checks", "vip", "chlotzli/vip"]
 
 [features]
