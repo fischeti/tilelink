@@ -415,8 +415,12 @@ package tl_test_pkg;
             a_beat_t     b;
             repeat ($urandom_range(0, 2)) drv.cycle_end(); // random idle cycles
             free_src.get(src); // waits for a free source
-            do b = rand_a_beat();
-            while (NoAddrOverlap && overlaps(b));
+            // With no room left, wait a cycle per try, so requests in flight can finish.
+            b = rand_a_beat();
+            while (NoAddrOverlap && overlaps(b)) begin
+              drv.cycle_end();
+              b = rand_a_beat();
+            end
             b.source     = source_t'(src);
             busy[src]    = NoAddrOverlap;
             busy_lo[src] = b.address;
