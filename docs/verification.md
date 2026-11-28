@@ -129,6 +129,7 @@ vip/               reusable testbench pieces (feature `vip`)
 test/              this repo's testbenches (`dev`, not exported)
   tl_bfm.sv        simple master for tb_tl_assert
   tl_burst_slave.sv  simple slave for tb_tl_assert, one request at a time
+  tl_atomics_order_chk.sv  order of tl_atomics' messages at the slave, for tb_tl_atomics
   mem_model.sv     SRAM-style memory with random grants and latencies, for tb_tl_to_mem
 ```
 
@@ -175,7 +176,7 @@ builds only): a run that exceeds its `MaxCycles` fails. To let error phases run,
 | `tb_tl_fifo` | `tl_fifo` with depth 0, 1 and 4 (one point each) on a memory that holds two requests: data correct, each FIFO fills to exactly its depth, latency 1 per channel (0 for wires) |
 | `tb_tl_cdc` | `tl_cdc` with the manager clock at 3.1, 10.3 and 27 ns against 10 ns (one point each): data correct, checkers silent in both domains, no beat lost |
 | `tb_tl_fragmenter` | `tl_fragmenter` splitting 32-byte bursts to 4 and 8 bytes, and as wires (one point each). On an out-of-order memory: data correct, every message the right number of fragments. On a slave that denies 20% of responses: a response is denied or corrupt exactly if a fragment was. On `tl_comb_slave`: same-cycle responses and early Put acks. A 32-byte Get, Put and Intent each take `2**(5 - MaxSize)` fragments and one response; a 32-byte atomic gets 8 denied, corrupt beats and never reaches the slave |
-| `tb_tl_atomics` | `tl_atomics` on 4- and 8-byte buses, with and without bursts (one point each), in front of an out-of-order memory: bursts pass through, atomics larger than a beat come back denied; random traffic with every opcode and parameter, every atomic's old value and effect checked by the scoreboard, only Get and Put on the TL-UL side, nothing else at the memory during an atomic and no Put in flight when one starts, while earlier Gets may be (and are). Behind a second adapter, `tl_err_slv`: everything denied except the local HintAcks, and no Put after a denied Get. Directed: signed and unsigned MIN/MAX, and an add that must not carry across byte lanes |
+| `tb_tl_atomics` | `tl_atomics` on 4- and 8-byte buses, with and without bursts (one point each), in front of an out-of-order memory: bursts pass through, atomics larger than a beat come back denied; random traffic with every opcode and parameter, every atomic's old value and effect checked by the scoreboard, no atomic at the memory, and Intents reach it. At the memory (`tl_atomics_order_chk`), no Put in flight when an atomic's Get is sent and no overlapping Put before its Put is answered, while other traffic passes. A third adapter with overlapping addresses and no scoreboard: the same order check, and overlapping Puts must wait. Breaking the overlap compare or the Put drain fails every point. Behind a second adapter, `tl_err_slv`: everything denied, and no Put after a denied Get. Directed: signed and unsigned MIN/MAX, and an add that must not carry across byte lanes |
 | `tb_tl_to_mem` | `tl_to_mem` on `mem_model`, on TL-UH (bursts up to exactly `MaxSize`) and TL-UL: data correct for all opcodes of the level, atomics denied, credit and descriptor limits reached, one beat per cycle with an ideal memory |
 
 These were checked by breaking the DUT or the VIP. `tb_tl_cut`: bypassing the cuts fails the latency

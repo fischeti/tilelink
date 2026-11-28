@@ -2,12 +2,15 @@
 // an out-of-order `tl_sim_mem` that has no atomics.
 //   * A random master sends every TL-UH opcode, 4 in flight, with random parameters and data: the
 //     scoreboard checks every atomic's old value and the memory after it, Get and Put bursts pass
-//     through, an atomic larger than a beat comes back denied, and only Get and Put reach the
-//     memory.
-//   * No other request reaches the memory between an atomic's Get and Put, and no Put is in flight
-//     when an atomic starts. Earlier Gets may be, and some are.
-//   * Denials: a second adapter on `tl_err_slv`. Every response is denied except the HintAcks
-//     answered here, and a denied Get skips its Put.
+//     through, an atomic larger than a beat comes back denied, and only Get, Put and Intent
+//     reach the memory.
+//   * Order at the memory (`tl_atomics_order_chk`): no Put is in flight when an atomic's Get is
+//     sent, and none that overlaps the atomic is sent before its Put is answered. Earlier Gets may
+//     be in flight, and some are; other messages reach the memory meanwhile.
+//   * Overlaps: a third adapter whose master sends overlapping requests, which the scoreboard cannot
+//     predict. The order check alone, and some overlapping Puts must wait for an atomic.
+//   * Denials: a second adapter on `tl_err_slv`. Every response is denied, and a denied Get skips its
+//     Put.
 //   * Directed: the sign of MIN/MAX, unsigned MINU/MAXU, and an add that must not carry into the
 //     next byte lane.
 `include "tilelink/typedef.svh"
@@ -20,15 +23,13 @@ module tb_tl_atomics;
 
   (* astli_sweep = "4, 8" *)
   parameter int unsigned DataWidth = 4;
-  // 1: bursts of up to 32 bytes. 0: one beat per message, so the memory side is TL-UL.
+  // 1: bursts of up to 32 bytes. 0: one beat per message.
   (* astli_sweep = "0, 1" *)
   parameter bit Bursts = 1'b0;
 
-  localparam tl_cfg_t Cfg    = tl_uh_cfg(.data_width(DataWidth), .size_width(3), .mst_width(2),
-                                         .max_size(Bursts ? 5 : $clog2(DataWidth)));
-  localparam tl_cfg_t MstCfg = tl_atomics_cfg(Cfg);
+  localparam tl_cfg_t Cfg = tl_uh_cfg(.data_width(DataWidth), .size_width(3), .mst_width(2),
+                                      .max_size(Bursts ? 5 : $clog2(DataWidth)));
   `TL_TYPEDEF_ALL(tl, Cfg)
-  `TL_TYPEDEF_ALL(mst, MstCfg)
 
   localparam time         TA   = 2ns; // drive delay
   localparam time         TT   = 8ns; // sample delay
@@ -54,10 +55,10 @@ module tb_tl_atomics;
     .clk_i(clk)
   );
 
-  tl_req_t  up_req;
-  tl_rsp_t  up_rsp;
-  mst_req_t dn_req;
-  mst_rsp_t dn_rsp;
+  tl_req_t up_req;
+  tl_rsp_t up_rsp;
+  tl_req_t dn_req;
+  tl_rsp_t dn_rsp;
   `TL_ASSIGN_TO_REQ(up_req, bus)
   `TL_ASSIGN_FROM_RESP(bus, up_rsp)
 
@@ -73,7 +74,7 @@ module tb_tl_atomics;
   );
 
   tl_sim_mem #(
-    .Cfg           (MstCfg),
+    .Cfg           (Cfg),
     .MaxOutstanding(4),
     .OutOfOrder    (1'b1),
     .MaxStall      (3)
@@ -85,8 +86,7 @@ module tb_tl_atomics;
     .rsp_o   (dn_rsp)
   );
 
-  // Fatal(0) so the test can count violations. The memory side is TL-UL: an atomic or Intent there
-  // is a violation.
+  // Fatal(0) so the test can count violations.
   tl_assert #(
     .Cfg  (Cfg),
     .Fatal(1'b0)
@@ -97,7 +97,7 @@ module tb_tl_atomics;
     .tl_rsp_i(up_rsp)
   );
   tl_assert #(
-    .Cfg  (MstCfg),
+    .Cfg  (Cfg),
     .Fatal(1'b0)
   ) i_chk_dn (
     .clk_i   (clk),
@@ -106,54 +106,30 @@ module tb_tl_atomics;
     .tl_rsp_i(dn_rsp)
   );
 
-  // Requests by opcode on the master side. On the memory side, by message: Gets and Puts in flight,
-  // requests that arrive while an atomic's Get or Put is in flight or start one while a Put is, and
-  // atomics' Gets and Puts sent while an earlier Get is in flight.
+  // Requests by opcode on the master side, atomics that reached a slave, Intents that reached the
+  // memory, and denied responses on the memory path.
   int unsigned n_op[8];
-  int unsigned n_dn_local;                 // atomics and Intents that reached a slave
-  int unsigned n_up_denied;                // denied responses to the master on the memory path
-  int unsigned dn_gets, dn_puts, n_overlap, n_past_get;
-  bit          rmw;                        // an atomic's Get or Put is in flight
-  logic [Cfg.MstWidth-1:0] rmw_src;
-  bit          up_atomic[2**Cfg.MstWidth]; // this source's request on the master side is an atomic
-  int unsigned dn_a_left, dn_d_left;       // beats left of the memory side's A and D messages
+  int unsigned n_dn_local, n_dn_intent;
+  int unsigned n_up_denied;
   initial forever @(posedge clk) begin
     if (rst_n) begin
-      if (up_req.a_valid && up_rsp.a_ready) begin
-        n_op[up_req.a.opcode]++;
-        up_atomic[up_req.a.source] = a_opcode_is_atomic(up_req.a.opcode);
-      end
-      if (dn_rsp.d_valid && dn_req.d_ready) begin
-        if (dn_d_left == 0) dn_d_left = tl_num_beats(
-            d_opcode_has_data(dn_rsp.d.opcode), int'(dn_rsp.d.size), MstCfg.DataWidth
-        );
-        dn_d_left--;
-        if (dn_d_left == 0) begin
-          if (d_opcode_has_data(dn_rsp.d.opcode)) dn_gets--;
-          else dn_puts--;
-          if (rmw && (dn_rsp.d.source == rmw_src)) rmw = 1'b0;
-        end
-      end
+      if (up_req.a_valid && up_rsp.a_ready) n_op[up_req.a.opcode]++;
       if (up_rsp.d_valid && up_req.d_ready && up_rsp.d.denied) n_up_denied++;
-      if (dn_req.a_valid &&
-          dn_rsp.a_ready &&
-          (a_opcode_is_atomic(dn_req.a.opcode) || (dn_req.a.opcode == Intent))) n_dn_local++;
-      if (dn_req.a_valid && dn_rsp.a_ready && (dn_a_left == 0)) begin
-        // A new message. An atomic's Get or Put carries the atomic's source.
-        if (rmw || (up_atomic[dn_req.a.source] && (dn_puts != 0))) n_overlap++;
-        if (up_atomic[dn_req.a.source]) begin
-          if (dn_gets != 0) n_past_get++;
-          rmw     = 1'b1;
-          rmw_src = dn_req.a.source;
-        end
-        if (a_opcode_has_data(dn_req.a.opcode)) dn_puts++;
-        else dn_gets++;
-        dn_a_left = tl_num_beats(a_opcode_has_data(dn_req.a.opcode), int'(dn_req.a.size),
-                                 MstCfg.DataWidth);
-      end
-      if (dn_req.a_valid && dn_rsp.a_ready) dn_a_left--;
+      if (dn_req.a_valid && dn_rsp.a_ready && a_opcode_is_atomic(dn_req.a.opcode)) n_dn_local++;
+      if (dn_req.a_valid && dn_rsp.a_ready && (dn_req.a.opcode == Intent)) n_dn_intent++;
     end
   end
+
+  tl_atomics_order_chk #(
+    .Cfg(Cfg)
+  ) i_order (
+    .clk_i   (clk),
+    .rst_ni  (rst_n),
+    .up_req_i(up_req),
+    .up_rsp_i(up_rsp),
+    .dn_req_i(dn_req),
+    .dn_rsp_i(dn_rsp)
+  );
 
   // ------------------------------------------------------------------------------------------------
   // Denials: master -> DUT -> tl_err_slv
@@ -165,10 +141,10 @@ module tb_tl_atomics;
     .clk_i(clk)
   );
 
-  tl_req_t  e_up_req;
-  tl_rsp_t  e_up_rsp;
-  mst_req_t e_dn_req;
-  mst_rsp_t e_dn_rsp;
+  tl_req_t e_up_req;
+  tl_rsp_t e_up_rsp;
+  tl_req_t e_dn_req;
+  tl_rsp_t e_dn_rsp;
   `TL_ASSIGN_TO_REQ(e_up_req, err_bus)
   `TL_ASSIGN_FROM_RESP(err_bus, e_up_rsp)
 
@@ -184,7 +160,7 @@ module tb_tl_atomics;
   );
 
   tl_err_slv #(
-    .Cfg(MstCfg)
+    .Cfg(Cfg)
   ) i_err (
     .clk_i    (clk),
     .rst_ni   (rst_n),
@@ -202,7 +178,7 @@ module tb_tl_atomics;
     .tl_rsp_i(e_up_rsp)
   );
   tl_assert #(
-    .Cfg  (MstCfg),
+    .Cfg  (Cfg),
     .Fatal(1'b0)
   ) i_chk_e_dn (
     .clk_i   (clk),
@@ -211,24 +187,73 @@ module tb_tl_atomics;
     .tl_rsp_i(e_dn_rsp)
   );
 
-  // Responses that are denied otherwise than expected (only HintAcks are not), and Puts: on the
-  // master side and on the error slave's.
+  // Responses that are not denied, and Puts: on the master side and on the error slave's.
   int unsigned e_bad_deny, e_up_puts, e_dn_puts;
   initial forever @(posedge clk) begin
     if (rst_n) begin
-      if (e_up_rsp.d_valid &&
-          e_up_req.d_ready &&
-          (e_up_rsp.d.denied != (e_up_rsp.d.opcode != HintAck))) e_bad_deny++;
+      if (e_up_rsp.d_valid && e_up_req.d_ready && !e_up_rsp.d.denied) e_bad_deny++;
       if (e_up_req.a_valid &&
           e_up_rsp.a_ready &&
           a_opcode_has_data(e_up_req.a.opcode) &&
           !a_opcode_is_atomic(e_up_req.a.opcode)) e_up_puts++;
       if (e_dn_req.a_valid &&
           e_dn_rsp.a_ready &&
-          (a_opcode_is_atomic(e_dn_req.a.opcode) || (e_dn_req.a.opcode == Intent))) n_dn_local++;
+          a_opcode_is_atomic(e_dn_req.a.opcode)) n_dn_local++;
       if (e_dn_req.a_valid && e_dn_rsp.a_ready && a_opcode_has_data(e_dn_req.a.opcode)) e_dn_puts++;
     end
   end
+
+  // ------------------------------------------------------------------------------------------------
+  // Overlaps: master -> DUT -> tl_sim_mem, no scoreboard
+  // ------------------------------------------------------------------------------------------------
+
+  tl_if #(
+    .Cfg(Cfg)
+  ) ov_bus (
+    .clk_i(clk)
+  );
+
+  tl_req_t o_up_req;
+  tl_rsp_t o_up_rsp;
+  tl_req_t o_dn_req;
+  tl_rsp_t o_dn_rsp;
+  `TL_ASSIGN_TO_REQ(o_up_req, ov_bus)
+  `TL_ASSIGN_FROM_RESP(ov_bus, o_up_rsp)
+
+  tl_atomics #(
+    .Cfg(Cfg)
+  ) i_dut_ov (
+    .clk_i    (clk),
+    .rst_ni   (rst_n),
+    .slv_req_i(o_up_req),
+    .slv_rsp_o(o_up_rsp),
+    .mst_req_o(o_dn_req),
+    .mst_rsp_i(o_dn_rsp)
+  );
+
+  tl_sim_mem #(
+    .Cfg           (Cfg),
+    .MaxOutstanding(4),
+    .OutOfOrder    (1'b1),
+    .MaxStall      (3)
+  ) i_mem_ov (
+    .clk_i   (clk),
+    .rst_ni  (rst_n),
+    .inject_i(1'b0),
+    .req_i   (o_dn_req),
+    .rsp_o   (o_dn_rsp)
+  );
+
+  tl_atomics_order_chk #(
+    .Cfg(Cfg)
+  ) i_order_ov (
+    .clk_i   (clk),
+    .rst_ni  (rst_n),
+    .up_req_i(o_up_req),
+    .up_rsp_i(o_up_rsp),
+    .dn_req_i(o_dn_req),
+    .dn_rsp_i(o_dn_rsp)
+  );
 
   // ------------------------------------------------------------------------------------------------
   // Agents
@@ -240,6 +265,9 @@ module tb_tl_atomics;
   // overlap in flight.
   typedef tl_rand_master #(.Cfg(Cfg), .TA(TA), .TT(TT), .AddrSpaceBytes(Bursts ? 256 : 64), .MaxOutstanding(4),
                            .NoAddrOverlap(1'b1), .MaxDStall(2)) master_t;
+  // Overlapping requests in 16 bytes, 64 with bursts.
+  typedef tl_rand_master #(.Cfg(Cfg), .TA(TA), .TT(TT), .AddrSpaceBytes(Bursts ? 64 : 16),
+                           .MaxOutstanding(4), .MaxDStall(2)) ov_master_t;
   typedef tl_monitor #(.Cfg(Cfg), .TA(TA), .TT(TT)) monitor_t;
   typedef tl_scoreboard #(.Cfg(Cfg)) base_sb_t;
 
@@ -256,6 +284,7 @@ module tb_tl_atomics;
   mailbox #(a_beat_t) a_mbx;
   mailbox #(d_beat_t) d_mbx;
   master_t            mst, err_mst;
+  ov_master_t         ov_mst;
   monitor_t           mon;
   scoreboard_t        sb;
 
@@ -288,10 +317,12 @@ module tb_tl_atomics;
     d_mbx   = new();
     mst     = new(bus);
     err_mst = new(err_bus);
+    ov_mst  = new(ov_bus);
     mon     = new(bus, a_mbx, d_mbx);
     sb      = new(a_mbx, d_mbx);
     mst.reset(); // idle before reset ends, so no `valid` is X
     err_mst.reset();
+    ov_mst.reset();
     wait (rst_n);
     @(posedge clk);
 
@@ -305,6 +336,7 @@ module tb_tl_atomics;
     fork
       mst.run(NTxn); // returns after the last response
       err_mst.run(NTxn);
+      ov_mst.run(NTxn);
     join
     repeat (20) @(posedge clk);
 
@@ -336,7 +368,7 @@ module tb_tl_atomics;
       else $error("scoreboard: %0d messages checked, %0d errors, %0d pending", sb.n_msgs,
                   sb.n_errors, sb.n_pending());
     assert ((i_chk_up.n_violations == 0) && (i_chk_dn.n_violations == 0))
-      else $error("checkers: %0d master side, %0d memory side (TL-UL)", i_chk_up.n_violations,
+      else $error("checkers: %0d master side, %0d memory side", i_chk_up.n_violations,
                   i_chk_dn.n_violations);
     assert ((n_op[ArithmeticData] > 0) && (n_op[LogicalData] > 0) && (n_op[Intent] > 0))
       else $error("not every opcode sent: Arith %0d, Logic %0d, Intent %0d", n_op[ArithmeticData],
@@ -345,14 +377,18 @@ module tb_tl_atomics;
       else $error("denials: checkers %0d master side, %0d slave side", i_chk_e_up.n_violations,
                   i_chk_e_dn.n_violations);
     assert ((e_bad_deny == 0) && (e_dn_puts == e_up_puts))
-      else $error("denials: %0d responses denied wrongly, %0d Puts reached the error slave for %0d",
+      else $error("denials: %0d responses not denied, %0d Puts reached the error slave for %0d",
                   e_bad_deny, e_dn_puts, e_up_puts);
-    assert (n_dn_local == 0) else $error("%0d atomics or Intents reached a slave", n_dn_local);
+    assert (n_dn_local == 0) else $error("%0d atomics reached a slave", n_dn_local);
+    assert (n_dn_intent > 0) else $error("no Intent reached the memory");
     assert (!Bursts || (n_up_denied > 0)) else $error("no atomic larger than a beat was denied");
-    assert (n_overlap == 0)
-      else $error("%0d requests reached the memory during an atomic or started one past a Put",
-                  n_overlap);
-    assert (n_past_get > 0) else $error("no atomic was sent while a Get was in flight");
+    assert ((i_order.n_bad == 0) && (i_order_ov.n_bad == 0))
+      else $error("order at the memory: %0d violations, %0d with overlaps", i_order.n_bad,
+                  i_order_ov.n_bad);
+    assert ((i_order.n_past_get > 0) && (i_order.n_during > 0))
+      else $error("no atomic sent past a Get (%0d), or no message during one (%0d)",
+                  i_order.n_past_get, i_order.n_during);
+    assert (i_order_ov.n_stalled > 0) else $error("no overlapping Put waited for an atomic");
 
     $finish;
   end
