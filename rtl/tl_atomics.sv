@@ -7,9 +7,11 @@
 // Atomics must fit one beat. A larger one never reaches the slave: its beats are taken and
 // answered here with a denied, corrupt AccessAckData.
 //
-// An atomic or Intent starts once every earlier request is answered, and the master's next message
-// waits until it is done. So no other access reaches the slave between the Get and the Put, as long
-// as this module is the slave's only way in. A denied or corrupt Get skips the Put: the master gets
+// An atomic or Intent starts once every earlier Put is answered, so a slave that reorders requests
+// cannot apply one between the Get and the Put; earlier Gets may still be in flight. The master's
+// next message waits until the atomic is done. So no other access reaches the slave between the Get
+// and the Put, as long as this module is the slave's only way in. Responses to the earlier Gets pass
+// to the master meanwhile; this module's own response waits for the end of a D burst. A denied or corrupt Get skips the Put: the master gets
 // the Get's `denied` and `corrupt`. A denied Put makes the response denied.
 //
 // TL-UH to TL-UL: a `tl_fragmenter` with `MaxSize = log2(DataWidth)`, then this module.
@@ -88,31 +90,33 @@ module tl_atomics #(
   } state_e;
 
   state_e  state_d, state_q;
-  chan_a_t req_d, req_q;             // the atomic or Intent being handled
-  logic    sent_d, sent_q;           // Read, Write: the request is sent
-  data_t   old_d, old_q;             // the Get's data
-  logic    denied_d, denied_q;       // a request was denied, or the atomic is too large
-  logic    corrupt_d, corrupt_q;     // the Get's data is corrupt
-  cnt_t    beat_d, beat_q;           // Discard: A beats taken. Respond: D beats sent.
-  count_t  in_flight_d, in_flight_q; // requests sent and not yet answered
-  cnt_t    d_beat_d, d_beat_q;       // beat of the slave's response on D
+  chan_a_t req_d, req_q;         // the atomic or Intent being handled
+  logic    sent_d, sent_q;       // Read, Write: the request is sent
+  data_t   old_d, old_q;         // the Get's data
+  logic    denied_d, denied_q;   // a request was denied, or the atomic is too large
+  logic    corrupt_d, corrupt_q; // the Get's data is corrupt
+  cnt_t    beat_d, beat_q;       // Discard: A beats taken. Respond: D beats sent.
+  count_t  puts_d, puts_q;       // Puts sent and not yet answered
 
-  logic local_op, take, one_beat, mst_busy, mst_a_hs, mst_d_hs, slv_a_hs, slv_d_hs, d_last;
+  logic local_op, take, one_beat, mst_busy, d_busy, mst_a_hs, mst_d_hs, slv_a_hs, slv_d_hs;
+  logic own_d, local_d;
   cnt_t req_beats_m1; // the atomic's or Intent's response beats, minus one
 
-  // An atomic or Intent is handled here; the master's beat is taken once nothing is in flight.
+  // An atomic or Intent is handled here; the master's beat is taken once no Put is in flight.
   // Their opcodes only ever start a message, so they need no burst tracking.
   assign local_op     = a_opcode_is_atomic(slv_req_i.a.opcode) || (slv_req_i.a.opcode == Intent);
-  assign take         = (state_q == Idle) && slv_req_i.a_valid && local_op && (in_flight_q == '0);
+  assign take         = (state_q == Idle) && slv_req_i.a_valid && local_op && (puts_q == '0);
   assign one_beat     = (int'(slv_req_i.a.size) <= $clog2(ByteW));
   assign mst_a_hs     = mst_req_o.a_valid && mst_rsp_i.a_ready;
   assign mst_d_hs     = mst_rsp_i.d_valid && mst_req_o.d_ready;
   assign slv_a_hs     = slv_req_i.a_valid && slv_rsp_o.a_ready;
   assign slv_d_hs     = slv_rsp_o.d_valid && slv_req_i.d_ready;
-  assign d_last       = (d_beat_q ==
-                         cnt_t'(tl_msg_beats(MstCfg, d_opcode_has_data(mst_rsp_i.d.opcode),
-                                             int'(mst_rsp_i.d.size)) -
-                                1));
+  // `own_d`: the slave answers this module's Get or Put; the master cannot use that source meanwhile.
+  // `local_d`: this module answers the master, outside the slave's D bursts.
+  assign own_d        = ((state_q == Read) || (state_q == Write)) &&
+                        mst_rsp_i.d_valid &&
+                        (mst_rsp_i.d.source == req_q.source);
+  assign local_d      = (state_q == Respond) && !d_busy;
   assign req_beats_m1 = cnt_t'(tl_msg_beats(Cfg, d_opcode_has_data(a_to_d_opcode(req_q.opcode)),
                                             int'(req_q.size)) -
                                1);
@@ -132,6 +136,21 @@ module tl_atomics #(
     .sel_o     ()
   );
 
+  // `d_busy`: a response on the manager port is past its first beat.
+  tl_burst_lock #(
+    .Cfg  (MstCfg),
+    .sel_t(logic)
+  ) i_d_lock (
+    .clk_i     (clk_i),
+    .rst_ni    (rst_ni),
+    .hs_i      (mst_d_hs),
+    .has_data_i(d_opcode_has_data(mst_rsp_i.d.opcode)),
+    .size_i    (mst_rsp_i.d.size),
+    .sel_i     (1'b0),
+    .busy_o    (d_busy),
+    .sel_o     ()
+  );
+
   // ------------------------------------------------------------------------------------------------
   // Ports
   // ------------------------------------------------------------------------------------------------
@@ -140,21 +159,35 @@ module tl_atomics #(
     `TL_SET_A(mst_req_o.a, slv_req_i.a)
     mst_req_o.a_valid = slv_req_i.a_valid && !local_op;
     mst_req_o.d_ready = slv_req_i.d_ready;
-    slv_rsp_o.a_ready = local_op ? (in_flight_q == '0) : mst_rsp_i.a_ready;
+    slv_rsp_o.a_ready = local_op ? (puts_q == '0) : mst_rsp_i.a_ready;
     `TL_SET_D(slv_rsp_o.d, mst_rsp_i.d)
     slv_rsp_o.d_valid = mst_rsp_i.d_valid;
 
     if (state_q != Idle) begin
-      // The master waits; the slave's responses are this module's.
+      // The master's requests wait; the slave's responses to it pass.
       mst_req_o.a_valid   = 1'b0;
-      mst_req_o.d_ready   = 1'b1;
       slv_rsp_o.a_ready   = 1'b0;
-      slv_rsp_o.d_valid   = 1'b0;
       mst_req_o.a         = '0;
       mst_req_o.a.size    = req_q.size;
       mst_req_o.a.source  = req_q.source;
       mst_req_o.a.address = req_q.address;
       mst_req_o.a.mask    = req_q.mask;
+    end
+    if (own_d) begin
+      mst_req_o.d_ready = 1'b1;
+      slv_rsp_o.d_valid = 1'b0;
+    end
+    if (local_d) begin
+      mst_req_o.d_ready   = 1'b0;
+      slv_rsp_o.d         = '0;
+      slv_rsp_o.d.opcode  = a_to_d_opcode(req_q.opcode);
+      slv_rsp_o.d.size    = req_q.size;
+      slv_rsp_o.d.source  = req_q.source;
+      slv_rsp_o.d.denied  = denied_q;
+      slv_rsp_o.d.data    = (req_q.opcode == Intent) ? '0 : old_q;
+      // A denied data response must be corrupt (§4.4); a HintAck carries no data.
+      slv_rsp_o.d.corrupt = (req_q.opcode != Intent) && (denied_q || corrupt_q);
+      slv_rsp_o.d_valid   = 1'b1;
     end
     unique case (state_q)
       Read: begin
@@ -168,17 +201,6 @@ module tl_atomics #(
         mst_req_o.a_valid   = !sent_q;
       end
       Discard: slv_rsp_o.a_ready = 1'b1;
-      Respond: begin
-        slv_rsp_o.d         = '0;
-        slv_rsp_o.d.opcode  = a_to_d_opcode(req_q.opcode);
-        slv_rsp_o.d.size    = req_q.size;
-        slv_rsp_o.d.source  = req_q.source;
-        slv_rsp_o.d.denied  = denied_q;
-        slv_rsp_o.d.data    = (req_q.opcode == Intent) ? '0 : old_q;
-        // A denied data response must be corrupt (§4.4); a HintAck carries no data.
-        slv_rsp_o.d.corrupt = (req_q.opcode != Intent) && (denied_q || corrupt_q);
-        slv_rsp_o.d_valid   = 1'b1;
-      end
       default: ;
     endcase
   end
@@ -217,7 +239,7 @@ module tl_atomics #(
       Read, Write: begin
         if (mst_a_hs) sent_d = 1'b1;
         // The response may come in the cycle of the request (§4.2).
-        if (mst_d_hs) begin
+        if (own_d) begin
           sent_d   = 1'b0;
           denied_d = denied_q || mst_rsp_i.d.denied;
           if (state_q == Read) begin
@@ -239,7 +261,7 @@ module tl_atomics #(
         end
       end
       default: begin // Respond
-        if (slv_d_hs) begin
+        if (local_d && slv_d_hs) begin
           beat_d = beat_q + 1;
           if (beat_q == req_beats_m1) begin
             state_d = Idle;
@@ -250,15 +272,12 @@ module tl_atomics #(
     endcase
   end
 
+  // A Put is counted on its first beat. Its AccessAck has no data, so it is one beat; on the
+  // manager port only a Put gets one.
   always_comb begin
-    in_flight_d = in_flight_q;
-    if (mst_a_hs && !mst_busy) in_flight_d = in_flight_d + 1;
-    if (mst_d_hs && d_last) in_flight_d = in_flight_d - 1;
-  end
-
-  always_comb begin
-    d_beat_d = d_beat_q;
-    if (mst_d_hs) d_beat_d = d_last ? '0 : d_beat_q + 1;
+    puts_d = puts_q;
+    if (mst_a_hs && !mst_busy && a_opcode_has_data(mst_req_o.a.opcode)) puts_d = puts_d + 1;
+    if (mst_d_hs && (mst_rsp_i.d.opcode == AccessAck)) puts_d = puts_d - 1;
   end
 
   `CHL_FF(state_q, state_d, Idle)
@@ -268,7 +287,6 @@ module tl_atomics #(
   `CHL_FF(denied_q, denied_d, 1'b0)
   `CHL_FF(corrupt_q, corrupt_d, 1'b0)
   `CHL_FF(beat_q, beat_d, '0)
-  `CHL_FF(in_flight_q, in_flight_d, '0)
-  `CHL_FF(d_beat_q, d_beat_d, '0)
+  `CHL_FF(puts_q, puts_d, '0)
 
 endmodule

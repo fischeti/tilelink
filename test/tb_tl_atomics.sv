@@ -4,7 +4,8 @@
 //     scoreboard checks every atomic's old value and the memory after it, Get and Put bursts pass
 //     through, an atomic larger than a beat comes back denied, and only Get and Put reach the
 //     memory.
-//   * No other request reaches the memory between an atomic's Get and Put.
+//   * No other request reaches the memory between an atomic's Get and Put, and no Put is in flight
+//     when an atomic starts. Earlier Gets may be, and some are.
 //   * Denials: a second adapter on `tl_err_slv`. Every response is denied except the HintAcks
 //     answered here, and a denied Get skips its Put.
 //   * Directed: the sign of MIN/MAX, unsigned MINU/MAXU, and an add that must not carry into the
@@ -105,19 +106,19 @@ module tb_tl_atomics;
     .tl_rsp_i(dn_rsp)
   );
 
-  // Requests by opcode on the master side. On the memory side, by message: requests in flight, and
-  // requests that arrive while an atomic's Get or Put is in flight or start one while another is.
+  // Requests by opcode on the master side. On the memory side, by message: Gets and Puts in flight,
+  // requests that arrive while an atomic's Get or Put is in flight or start one while a Put is, and
+  // atomics' Gets and Puts sent while an earlier Get is in flight.
   int unsigned n_op[8];
   int unsigned n_dn_local;                 // atomics and Intents that reached a slave
   int unsigned n_up_denied;                // denied responses to the master on the memory path
-  int unsigned dn_in_flight, n_overlap;
+  int unsigned dn_gets, dn_puts, n_overlap, n_past_get;
   bit          rmw;                        // an atomic's Get or Put is in flight
   logic [Cfg.MstWidth-1:0] rmw_src;
   bit          up_atomic[2**Cfg.MstWidth]; // this source's request on the master side is an atomic
   int unsigned dn_a_left, dn_d_left;       // beats left of the memory side's A and D messages
   initial forever @(posedge clk) begin
     if (rst_n) begin
-      automatic int unsigned f = dn_in_flight;
       if (up_req.a_valid && up_rsp.a_ready) begin
         n_op[up_req.a.opcode]++;
         up_atomic[up_req.a.source] = a_opcode_is_atomic(up_req.a.opcode);
@@ -128,7 +129,8 @@ module tb_tl_atomics;
         );
         dn_d_left--;
         if (dn_d_left == 0) begin
-          f--;
+          if (d_opcode_has_data(dn_rsp.d.opcode)) dn_gets--;
+          else dn_puts--;
           if (rmw && (dn_rsp.d.source == rmw_src)) rmw = 1'b0;
         end
       end
@@ -138,17 +140,18 @@ module tb_tl_atomics;
           (a_opcode_is_atomic(dn_req.a.opcode) || (dn_req.a.opcode == Intent))) n_dn_local++;
       if (dn_req.a_valid && dn_rsp.a_ready && (dn_a_left == 0)) begin
         // A new message. An atomic's Get or Put carries the atomic's source.
-        if (rmw || (up_atomic[dn_req.a.source] && (f != 0))) n_overlap++;
+        if (rmw || (up_atomic[dn_req.a.source] && (dn_puts != 0))) n_overlap++;
         if (up_atomic[dn_req.a.source]) begin
+          if (dn_gets != 0) n_past_get++;
           rmw     = 1'b1;
           rmw_src = dn_req.a.source;
         end
-        f++;
+        if (a_opcode_has_data(dn_req.a.opcode)) dn_puts++;
+        else dn_gets++;
         dn_a_left = tl_num_beats(a_opcode_has_data(dn_req.a.opcode), int'(dn_req.a.size),
                                  MstCfg.DataWidth);
       end
       if (dn_req.a_valid && dn_rsp.a_ready) dn_a_left--;
-      dn_in_flight = f;
     end
   end
 
@@ -347,7 +350,9 @@ module tb_tl_atomics;
     assert (n_dn_local == 0) else $error("%0d atomics or Intents reached a slave", n_dn_local);
     assert (!Bursts || (n_up_denied > 0)) else $error("no atomic larger than a beat was denied");
     assert (n_overlap == 0)
-      else $error("%0d requests reached the memory during an atomic's Get and Put", n_overlap);
+      else $error("%0d requests reached the memory during an atomic or started one past a Put",
+                  n_overlap);
+    assert (n_past_get > 0) else $error("no atomic was sent while a Get was in flight");
 
     $finish;
   end
