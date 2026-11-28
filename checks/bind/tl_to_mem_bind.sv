@@ -1,0 +1,15 @@
+// Binds `tl_assert` onto every port of `tl_to_mem`. Define `TL_ASSERT_NO_BIND` to leave it out.
+// One file per module, so a filelist for one top keeps only the binds it needs.
+
+`ifndef TL_ASSERT_NO_BIND
+
+bind tl_to_mem tl_assert #(
+  .Cfg(Cfg)
+) i_tl_assert_slv (
+  .clk_i   (clk_i),
+  .rst_ni  (rst_ni),
+  .tl_req_i(slv_req_i),
+  .tl_rsp_i(slv_rsp_o)
+);
+
+`endif // TL_ASSERT_NO_BIND

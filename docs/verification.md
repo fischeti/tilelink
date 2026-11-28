@@ -27,7 +27,7 @@ scope. The checker and the random master take the conformance level and the larg
 | Layer | File | What it does |
 |---|---|---|
 | Checker | `checks/tl_assert.sv` | Protocol checker with struct ports, for binding onto a DUT |
-| Bound checkers | `checks/tl_assert_bind.sv` | Binds `tl_assert` onto every port of `tl_cut`, `tl_err_slv`, `tl_to_mem`, `tl_demux`, `tl_mux`, `tl_source_remap`, `tl_fifo`, `tl_cdc`, `tl_fragmenter` and `tl_atomics` (array ports through `checks/tl_assert_ports.sv`) |
+| Bound checkers | `checks/bind/<module>_bind.sv` | Bind `tl_assert` onto every port of `tl_cut`, `tl_err_slv`, `tl_to_mem`, `tl_demux`, `tl_mux`, `tl_source_remap`, `tl_fifo`, `tl_cdc`, `tl_fragmenter` and `tl_atomics` (array ports through `checks/tl_assert_ports.sv`) |
 | DV package | `vip/tl_test_pkg.sv` | Beat classes, driver, random master and slave, monitor, scoreboard |
 | Memory model | `vip/tl_sim_mem.sv` | Memory slave for end-to-end data checks; several requests, optionally out of order |
 | TB interface | `vip/tl_if.sv` | `tl_if` interface for the class-based driver |
@@ -44,11 +44,12 @@ tilelink = { git = "...", features = ["checks", "vip"] }
 
 `vip` does not need `checks`, so a simulation can use the agents without the bound checkers.
 
-The bind file checks every link inside the RTL, e.g. the 18 links between demuxes, cuts and muxes
-in a 3x3 `tl_xbar`. astli includes it whenever a bound module is in the design. Bound checkers keep
-`Fatal = 1`: a violation stops the simulation with the instance path and exit code 1. Define
-`TL_ASSERT_NO_BIND` to leave them out. The testbenches still instantiate their own checkers at the
-DUT ports, with `Fatal = 0`, to count violations and run negative phases.
+The bind files check every link inside the RTL, e.g. the 18 links between demuxes, cuts and muxes
+in a 3x3 `tl_xbar`. There is one file per module, so astli includes only the binds for modules in
+the design. Bound checkers keep `Fatal = 1`: a violation stops the simulation with the instance
+path and exit code 1. Define `TL_ASSERT_NO_BIND` to leave them out. The testbenches still
+instantiate their own checkers at the DUT ports, with `Fatal = 0`, to count violations and run
+negative phases.
 
 ### Checker rules
 
