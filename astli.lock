@@ -3,6 +3,6 @@ version = 1
 
 [[package]]
 name = "chlotzli"
-source = "git@github.com:fischeti/chlotzli.git"
+source = "https://github.com/fischeti/chlotzli.git"
 commit = "c93b870127624433f84dbcea72aacb552a4aa7b2"
 version = "0.1.0"
