@@ -181,15 +181,18 @@ generates named typedefs for the structs and their channel fields.
 
 ## Integration
 
-Add the package to your `astli.toml` (using the SSH URL since the repository is private):
+Add the package to your `astli.toml`:
 
 ```sh
-astli add git@github.com:fischeti/tilelink.git --rev main
+astli add https://github.com/fischeti/tilelink.git
 ```
+
+<!-- Up to x-release-please-end, release-please sets every version to the next release's. -->
+<!-- x-release-please-start-version -->
 
 ```toml
 [dependencies]
-tilelink = { git = "git@github.com:fischeti/tilelink.git", rev = "main" }
+tilelink = { git = "https://github.com/fischeti/tilelink.git", version = "0.1.0" }
 ```
 
 This adds `rtl/`, the `include/` directory (so `` `include "tilelink/typedef.svh" `` works
@@ -206,18 +209,20 @@ You can enable them unconditionally on the dependency:
 
 ```toml
 [dependencies]
-tilelink = { git = "git@github.com:fischeti/tilelink.git", rev = "main", features = ["checks", "vip"] }
+tilelink = { git = "https://github.com/fischeti/tilelink.git", version = "0.1.0", features = ["checks", "vip"] }
 ```
 
 Or gate them behind a simulation feature in your own `astli.toml` so they stay out of synthesis:
 
 ```toml
 [dependencies]
-tilelink = { git = "git@github.com:fischeti/tilelink.git", rev = "main" }
+tilelink = { git = "https://github.com/fischeti/tilelink.git", version = "0.1.0" }
 
 [features]
 sim = { dependencies = ["tilelink/checks", "tilelink/vip"] }
 ```
+
+<!-- x-release-please-end -->
 
 Note that a package's own `[features]` are enabled by default when working inside that package, so
 pass `--no-features` when generating file lists for synthesis.
@@ -235,3 +240,24 @@ just syn          # synthesize onto ASAP7, see docs/synthesis.md
 
 See [docs/verification.md](docs/verification.md) for details on the protocol checker, testbench
 components, and test coverage.
+
+Commits run the hooks in `.pre-commit-config.yaml` (formatting, lint, design check,
+[REUSE](https://reuse.software/) licensing, typos, the workflows' lint and actions lockfile, and a
+[conventional commit](https://www.conventionalcommits.org/) message). CI runs `just lint`, `just
+test` and the commit hooks on every file. Install the hooks once with
+[prek](https://github.com/j178/prek) or pre-commit:
+
+```sh
+prek install
+gh extension install github/gh-actions-lock
+```
+
+CI runs every action at the commit `.github/workflows/actions.lock` records. After changing a
+`uses:` line, run `gh actions-lock` to update it; Dependabot's updates do so themselves.
+
+## License
+
+Licensed under the [Solderpad Hardware License v2.1](https://solderpad.org/licenses/SHL-2.1/), a
+wraparound of the Apache License 2.0; you may instead use it under Apache-2.0. See
+[LICENSE](LICENSE). The repository follows the [REUSE](https://reuse.software/) specification: every
+file states its copyright and license, and the license texts are in `LICENSES/`.

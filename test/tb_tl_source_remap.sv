@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // Test for `tl_source_remap`, once per swept `NumIds`, on TL-UH and TL-UL links.
 //   * Memory: four random masters (4 in flight each) go through `tl_mux`, so the wide source uses
 //     its upper bits, then through the remapper onto an out-of-order `tl_sim_mem`. Scoreboards per
@@ -126,7 +129,7 @@ module tb_tl_source_remap;
   int unsigned sb_msgs[NumPorts];
   int unsigned sb_errors[NumPorts];
   int unsigned sb_pending[NumPorts];
-  int unsigned sb_reord[NumPorts];
+  int unsigned sb_reordered[NumPorts];
 
   for (genvar i = 0; i < NumPorts; i++) begin : gen_port
     tl_if #(
@@ -182,11 +185,11 @@ module tb_tl_source_remap;
       mst.run(NTxn); // returns after the last response
       repeat (20) @(posedge clk);
 
-      sb_msgs[i]    = sb.n_msgs;
-      sb_errors[i]  = sb.n_errors;
-      sb_pending[i] = sb.n_pending();
-      sb_reord[i]   = sb.n_reordered;
-      done[i]       = 1'b1;
+      sb_msgs[i]      = sb.n_msgs;
+      sb_errors[i]    = sb.n_errors;
+      sb_pending[i]   = sb.n_pending();
+      sb_reordered[i] = sb.n_reordered;
+      done[i]         = 1'b1;
     end
   end
 
@@ -332,8 +335,8 @@ module tb_tl_source_remap;
     assert ((sum(sb_errors) == 0) && (sum(sb_msgs) == NumPorts * NTxn) && (sum(sb_pending) == 0))
       else $error("%0d ports x %0d memory ops: %0d/%0d/%0d/%0d messages checked, %0d errors",
                   NumPorts, NTxn, sb_msgs[0], sb_msgs[1], sb_msgs[2], sb_msgs[3], sum(sb_errors));
-    assert ((NumIds == 1) || (sum(sb_reord) > 0))
-      else $error("responses come back out of order: %0d reordered", sum(sb_reord));
+    assert ((NumIds == 1) || (sum(sb_reordered) > 0))
+      else $error("responses come back out of order: %0d reordered", sum(sb_reordered));
     assert ((sum(up_viol) == 0) && (i_chk_mid.n_violations == 0) && (i_chk_dn.n_violations == 0))
       else $error("memory path: checkers silent: %0d up, %0d wide, %0d narrow", sum(up_viol),
                   i_chk_mid.n_violations, i_chk_dn.n_violations);

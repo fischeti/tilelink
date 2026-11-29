@@ -1,3 +1,6 @@
+# Copyright 2026 Tim Fischer
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 # Maps the top `TOP` onto ASAP7 for delay. Inputs from the environment: `TOP`, `FLIST` (a filelist),
 # `PARAMS` (`name=value` pairs), `LIBS` (liberty files), `PERIOD` (ps, for buffering and sizing),
 # `OUT` (output directory).

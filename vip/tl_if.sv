@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // TB-only TileLink interface, with a clock for class-based drivers. Connect it to struct-ported RTL
 // with the `TL_ASSIGN_*` macros.
 interface tl_if #(

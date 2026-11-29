@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // Slave that answers each request in the cycle its first A beat is accepted (spec §4.2), with
 // `a_ready` tied to `d_ready` for that beat. A Put burst gets its AccessAck on the first beat, before
 // the rest of its A beats. A Get burst sends its other D beats next, with `a_ready` low. Byte lane

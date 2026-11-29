@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 package tl_pkg;
 
   /// TileLink conformance level. A link's level follows from its config: see `tl_level`.

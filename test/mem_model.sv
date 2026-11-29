@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // SRAM-style memory model for testbenches. Grants requests at random and answers every granted
 // request with one `rvalid_o`, in order, after 1..`MaxLatency` cycles. Reads and writes happen at
 // the grant. With `ideal_i`, it grants every cycle and answers after one cycle.

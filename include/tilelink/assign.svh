@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // Assign macros.
 //
 // Between channel structs of two configs, field by field, so a field of another width (e.g.

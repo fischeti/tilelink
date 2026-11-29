@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // TileLink FIFO: a `chl_fifo` of `ADepth` beats on A and `DDepth` beats on D. Each FIFO adds one
 // cycle of latency and cuts all combinational paths of its channel; depth 0 is wires. From depth 2
 // a channel runs at full throughput, depth 1 takes a beat every other cycle at most. Use `tl_cut`

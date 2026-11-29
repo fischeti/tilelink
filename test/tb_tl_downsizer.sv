@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // Test for `tl_downsizer` from a 16-byte bus to 8 and 4 bytes (`Ratio` 2 and 4), on TL-UH with
 // bursts up to 64 bytes and on TL-UL (one point each). The manager port is TL-UH either way.
 //   * Memory: a random master (4 in flight) through the downsizer and a `tl_atomics` into an

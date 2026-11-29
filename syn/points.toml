@@ -1,3 +1,6 @@
+# Copyright 2026 Tim Fischer
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 # Synthesis points. Each `[[module]]` table is one point of `syn_tl_<module>`, with the wrapper's
 # parameters; a list sweeps that parameter, several lists give every combination. The wrappers
 # default to a TL-UH link of 8 bytes, 64-byte messages, atomics, hints and 4 source bits.

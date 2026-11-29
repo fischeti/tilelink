@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // TileLink demultiplexer: one subordinate port to `NumPorts` manager ports.
 //
 // A: each message goes to the port given by `slv_a_select_i`. The select is taken on the first beat

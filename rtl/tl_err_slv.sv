@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // TileLink error slave. Accepts every request and answers it with `denied` set, so it has no effect.
 // Data responses (`Get`, atomics) carry zero data with `corrupt` set on every beat (spec §4.4).
 //

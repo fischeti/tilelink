@@ -65,4 +65,12 @@ design history, no "why not X". `docs/verification.md` is the current state, not
 ## Git
 
 Commit straight to `main` with conventional commit messages, as in `git log`. Push only when
-asked. There is no CI; don't add a workflow.
+asked. CI (`.github/workflows/ci.yml`) runs `just lint`, `just test` and the pre-commit hooks.
+
+- release-please turns the subjects of `feat:` and `fix:` commits into `CHANGELOG.md` entries, so
+  write them for a user of the modules: what changed for them, not how.
+- Mark a commit breaking (`feat!:` or a `BREAKING CHANGE:` footer) only when it changes a released
+  module's ports, parameters, defaults or behaviour.
+- Never edit `CHANGELOG.md` or `.release-please-manifest.json` by hand; release-please writes them
+  in its release pull request.
+- Every new file starts with the copyright and SPDX header, as the others do. `reuse lint` checks.

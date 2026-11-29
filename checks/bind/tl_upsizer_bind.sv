@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // Binds `tl_assert` onto every port of `tl_upsizer`. Define `TL_ASSERT_NO_BIND` to leave it out.
 // One file per module, so a filelist for one top keeps only the binds it needs.
 

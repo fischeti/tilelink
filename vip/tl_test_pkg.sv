@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // TileLink DV package, plain SystemVerilog (runs on Verilator 5.050).
 //
 //   `tl_a_beat`, `tl_d_beat` : one beat on A / D

@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // Test for `tl_fifo`, once per swept `Depth` (A and D alike).
 //   * A random master (8 in flight, slow to take D) on an out-of-order `tl_sim_mem` that holds only
 //     two requests, so both FIFOs fill: data correct, no beat lost, and each FIFO holds exactly

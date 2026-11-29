@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // TileLink data width converter: a `tl_downsizer` to a narrower bus, a `tl_upsizer` to a wider one,
 // wires for the same width. The manager port's config is
 // `tl_pkg::tl_width_conv_cfg(Cfg, MstDataWidth)`.

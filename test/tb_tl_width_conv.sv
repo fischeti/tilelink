@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // Test for `tl_width_conv` from an 8-byte bus to 2 bytes (downsizer), 8 (wires) and 32 (upsizer),
 // on TL-UH with bursts up to 32 bytes and on TL-UL (one point each). A random master (4 in flight) into an out-of-order
 // `tl_sim_mem`, with a scoreboard: data correct, checkers silent on both sides, and every message

@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // TileLink downsizer: from a `Cfg.DataWidth`-byte bus to a `MstDataWidth`-byte one. The manager
 // port's config is `tl_pkg::tl_downsizer_cfg(Cfg, MstDataWidth)`: a message larger than the narrow
 // bus becomes a burst there, so a link without bursts gets them. Put `tl_uh_to_ul` behind it for a

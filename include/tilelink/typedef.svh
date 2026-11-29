@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // TileLink struct type macros.
 //
 // `TL_*_T(Cfg)` expand to anonymous struct types, so a module can derive its port types from `Cfg`.

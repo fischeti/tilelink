@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // Test for `tl_uh_to_ul`, once per swept `DataWidth` (bytes), with bursts of up to 32 bytes.
 //   * Memory: a random master sends every TL-UH opcode, 4 in flight, into an out-of-order TL-UL
 //     `tl_sim_mem`, with a scoreboard: data and atomics' old values correct, an atomic larger than

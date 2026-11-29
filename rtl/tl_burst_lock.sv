@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // Tracks the burst on one TileLink channel and holds a select for it.
 //
 // A burst is in progress from its first accepted beat until its last. The first beat's select is

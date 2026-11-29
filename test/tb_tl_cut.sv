@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // Test for `tl_cut`, once per swept `NumCuts`.
 //   * Random master (4 in flight) -> cut -> out-of-order random slave: no violations on either side,
 //     and the same number of beats on both sides.

@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // TileLink crossbar: `NumSlvPorts` subordinate ports (masters) to `NumMstPorts` manager ports
 // (slaves).
 //

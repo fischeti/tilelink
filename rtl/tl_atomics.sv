@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // TileLink atomics adapter, for a slave without atomics: an `ArithmeticData` or `LogicalData`
 // becomes a Get, the operation, and a Put of the result, and the master gets the old value. Get,
 // Put and Intent, bursts included, pass through unchanged. The manager port's config is

@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // Test for `tl_demux` on TL-UH and TL-UL links, with four ports: three `tl_sim_mem` at 0x00..0xbf,
 // `tl_err_slv` for the rest.
 //   * Random Get/Put traffic, 4 in flight, memories answer out of order: scoreboard and all checkers

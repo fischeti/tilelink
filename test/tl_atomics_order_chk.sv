@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 `include "tilelink/typedef.svh"
 
 // Checks the order in which `tl_atomics` sends messages to the slave, a memory that applies a write

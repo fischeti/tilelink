@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // Test for `tl_assert`.
 //   * Legal traffic, including dropping valid and changing an unaccepted beat: no violation.
 //   * Misaligned Get, size above `MaxSize`, control change mid-burst, source reuse, response without

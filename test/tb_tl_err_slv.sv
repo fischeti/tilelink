@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // Test for `tl_err_slv` on a TL-UH and a TL-UL link.
 //   * Random traffic (TL-UH: all opcodes, bursts), 4 in flight: no violations, every D beat is
 //     denied, and every data beat is corrupt and zero.

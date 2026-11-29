@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // Simulation memory slave (struct-ported). Holds up to `MaxOutstanding` requests and answers them in
 // order or, with `OutOfOrder`, in random order. `MaxStall` adds a random delay before each response,
 // so that requests pile up.

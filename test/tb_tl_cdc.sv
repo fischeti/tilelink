@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // Test for `tl_cdc`, once per swept manager-side clock period (`MstClkPs`, in ps). The
 // subordinate side runs at 10 ns, so the sweep covers a faster, a nearly equal and a slower
 // manager clock.

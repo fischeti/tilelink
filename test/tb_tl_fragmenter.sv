@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // Test for `tl_fragmenter`, once per swept `MaxSize`, with bursts of up to 32 bytes (8 beats) on a
 // 4-byte bus. `MaxSize = 5` is wires.
 //   * Memory: a random master (4 in flight) on an out-of-order `tl_sim_mem`, with a scoreboard:

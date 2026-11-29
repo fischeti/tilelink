@@ -1,0 +1,20 @@
+# Copyright 2026 Tim Fischer
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
+version: 2
+updates:
+  # Also upgrades astli: each astli-action tag installs the astli release of the same version.
+  # Each update regenerates the action's entry in `.github/workflows/actions.lock` too.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+
+  # The `rev` of every hook repository in `.pre-commit-config.yaml`; the local hooks have none.
+  - package-ecosystem: pre-commit
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      pre-commit:
+        patterns: ["*"]

@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 `include "tilelink/typedef.svh"
 
 // One rule per manager port, a 16 MiB window each from address 0.

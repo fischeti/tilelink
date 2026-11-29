@@ -1,0 +1,62 @@
+# Copyright 2026 Tim Fischer
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch or pull request supersedes the run in progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Colour in the log, which GitHub shows, though the output is no terminal.
+env:
+  CLICOLOR_FORCE: "1"
+  JUST_COLOR: always
+
+# Every action runs at the commit `actions.lock` records; `gh actions-lock` updates it after a
+# change to a `uses:` line, and Dependabot with every version update.
+jobs:
+  # Lint and simulation. Not on release-please's release pull requests, which change only the
+  # changelog and the manifest; the hooks below still check those.
+  ci:
+    if: ${{ !startsWith(github.head_ref, 'release-please--') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+      # Installs the astli release of the action's version; keep it in step with the one used
+      # locally. The build cache skips each test point nothing it reads changed in and recompiles
+      # the rest through ccache; pushes save it, pull requests only restore it.
+      - uses: fischeti/astli-action@v0.7.0
+        with:
+          build-cache: true
+      - uses: extractions/setup-just@v4.0.0
+      # Prebuilt binary; keep the version in step with the one used locally.
+      - uses: veryl-lang/setup-verilator@v2.1.0
+        with:
+          version: 5.054
+      - run: just lint
+      - run: just test
+
+  # The pre-commit hooks on every file, for commits made without them. The astli ones are skipped:
+  # `just lint` above runs the same with the tests. The commit-msg hook does not run here.
+  hooks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: gh extension install github/gh-actions-lock --pin v0.5.1
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: j178/prek-action@v3.1.1
+        env:
+          SKIP: astli-fmt,astli-lint,astli-check

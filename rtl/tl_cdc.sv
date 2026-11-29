@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // TileLink clock-domain crossing: a `chl_cdc_fifo` of `Depth` beats per channel, A from the
 // `slv_` domain to the `mst_` domain, D back. The clocks may run at any rate and phase.
 //

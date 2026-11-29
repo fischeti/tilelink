@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // TileLink register slice. Each of the `NumCuts` stages cuts all combinational paths between its
 // ports and adds one cycle of latency per channel, at full throughput. `NumCuts = 0` is plain wires.
 // Beats pass through unchanged and in order.

@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 `include "tilelink/typedef.svh"
 
 // A path through several modules: `tl_xbar`, then on manager port 0 a `tl_fragmenter` and a

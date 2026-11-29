@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 `include "tilelink/typedef.svh"
 
 // Simple master. Always ready for responses. Each field of `req_o` has its own variable, so tasks

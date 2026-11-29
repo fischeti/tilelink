@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // Test for `tl_xbar`, on TL-UH and TL-UL links.
 //
 // Three masters, three `tl_sim_mem` slaves. Master `m` owns the window `[m * 0x400, (m+1) * 0x400)`:
@@ -171,7 +174,7 @@ module tb_tl_xbar;
   int unsigned sb_msgs[NumSlv];
   int unsigned sb_errors[NumSlv];
   int unsigned sb_pending[NumSlv];
-  int unsigned sb_reord[NumSlv];
+  int unsigned sb_reordered[NumSlv];
 
   // Latency probe on master 0 and memory 0: cycle of the first valid on each side.
   bit          probe, lat_done;
@@ -261,11 +264,11 @@ module tb_tl_xbar;
       mst.run(NTxn); // returns after the last response
       repeat (20) @(posedge clk);
 
-      sb_msgs[i]    = sb.n_msgs;
-      sb_errors[i]  = sb.n_errors;
-      sb_pending[i] = sb.n_pending();
-      sb_reord[i]   = sb.n_reordered;
-      done[i]       = 1'b1;
+      sb_msgs[i]      = sb.n_msgs;
+      sb_errors[i]    = sb.n_errors;
+      sb_pending[i]   = sb.n_pending();
+      sb_reordered[i] = sb.n_reordered;
+      done[i]         = 1'b1;
 
       // Master 0: one Get to memory 0 once all masters are done.
       if (i == 0) begin
@@ -299,7 +302,7 @@ module tb_tl_xbar;
     assert ((sum(sb_errors) == 0) && (sum(sb_msgs) == NumSlv * NTxn) && (sum(sb_pending) == 0))
       else $error(
           "%0d masters x %0d random memory ops -> scoreboards clean: %0d errors, %0d reordered",
-          NumSlv, NTxn, sum(sb_errors), sum(sb_reord)
+          NumSlv, NTxn, sum(sb_errors), sum(sb_reordered)
       );
     assert ((sum(up_viol) == 0) && (dn_viol[0] == 0) && (dn_viol[1] == 0) && (dn_viol[2] == 0))
       else $error("checkers silent on all ports: %0d/%0d/%0d up, %0d/%0d/%0d down", up_viol[0],

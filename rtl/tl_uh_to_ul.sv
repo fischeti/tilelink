@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // TileLink TL-UH to TL-UL converter, for a TL-UL slave: `tl_hint_term` answers Intents,
 // `tl_fragmenter` splits bursts into single beats, and `tl_atomics` turns atomics into Get and Put.
 // The manager port's config is `tl_pkg::tl_uh_to_ul_cfg(Cfg)`: the same widths, one beat per

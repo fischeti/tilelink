@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // TileLink fragmenter: splits each Get, Put and Intent larger than `MaxSize` (log2 bytes) into
 // aligned fragments of `MaxSize`, and merges their responses into one. The manager port's config is
 // `tl_pkg::tl_fragmenter_cfg(Cfg, MaxSize)`. Smaller messages pass through unchanged.

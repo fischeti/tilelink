@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // Test for `tl_atomics`, once per swept `DataWidth` (bytes), with or without bursts, and with atomics
 // up to a bus word or up to half of one (a narrow ALU), in front of an out-of-order `tl_sim_mem` that
 // has no atomics.

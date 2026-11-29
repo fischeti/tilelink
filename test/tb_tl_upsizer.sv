@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // Test for `tl_upsizer` from a 4-byte bus to 8 and 16 bytes (`Ratio` 2 and 4), on TL-UH with
 // bursts up to 64 bytes and on TL-UL (one point each).
 //   * Memory: a random master (4 in flight) through the upsizer (TL-UH: and a `tl_atomics`) into an

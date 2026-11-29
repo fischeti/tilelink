@@ -1,3 +1,6 @@
+# Copyright 2026 Tim Fischer
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 # Times the netlist of `TOP` as if a flop drove every input and took every output: inputs from a
 # flop's `QN` with no input delay, outputs into a flop's `D` with no output delay. A clock `X_clk_i`
 # times the ports `X_*`; `clk_i` times all of them; clocks are asynchronous to each other. Prints

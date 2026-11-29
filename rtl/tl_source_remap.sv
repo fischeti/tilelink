@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // TileLink source remapper: maps a wide source onto `NumIds` IDs, e.g. after `tl_mux` or
 // `tl_xbar`. The manager port's config is `tl_pkg::tl_source_remap_cfg(Cfg, NumIds)`.
 //

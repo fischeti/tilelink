@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // TileLink multiplexer: `NumPorts` subordinate ports to one manager port.
 //
 // A: requests from all ports are arbitrated round robin. A multi-beat request keeps A until its

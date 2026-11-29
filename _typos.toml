@@ -1,0 +1,12 @@
+# Copyright 2026 Tim Fischer
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
+# Settings for the `typos` spell checker in the pre-commit hooks.
+
+[default]
+# SystemVerilog based literals such as `16'hace1` are numbers, not words; the hook would "fix" them.
+# The changelog links each entry to its commit, by a hash that may hold a "word" such as `ba`.
+extend-ignore-re = [
+  "[0-9]*'[sS]?[hH][0-9a-fA-F_xXzZ?]+\\b",
+  "\\[[0-9a-f]{7,40}\\]\\([^)]*/commit/[0-9a-f]{7,40}\\)",
+]

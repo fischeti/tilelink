@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // Test for the monitor, scoreboard and `tl_sim_mem`.
 //   * Random Get/Put traffic, 4 in flight, answered out of order by `tl_sim_mem`: no scoreboard
 //     errors, no violations, and some responses overtake older requests.

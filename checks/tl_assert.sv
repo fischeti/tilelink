@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // TileLink protocol checker for TL-UL and TL-UH. `Cfg` says what the link's master may send: the
 // largest message, atomics and the largest atomic, hints. Struct-ported, so it can be bound onto a
 // DUT.

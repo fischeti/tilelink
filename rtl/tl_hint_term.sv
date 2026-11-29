@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // TileLink hint terminator, for a slave without hints: each `Intent` is answered here with a
 // HintAck and never reaches the slave. Everything else passes through unchanged. The manager port's
 // config is `tl_pkg::tl_hint_term_cfg(Cfg)`: the same link without hints. On a link without hints

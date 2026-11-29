@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // TileLink upsizer: from a `Cfg.DataWidth`-byte bus to a `MstDataWidth`-byte one. The manager port's
 // config is `tl_pkg::tl_upsizer_cfg(Cfg, MstDataWidth)`: the largest size is at least the wider
 // bus word. Messages keep their opcode, size, source and address;

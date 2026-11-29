@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // Test for the random master and slave.
 //   * Random TL-UH traffic, 4 in flight, answered out of order: `tl_assert` reports nothing.
 //   * One misaligned Get: `tl_assert` reports it.

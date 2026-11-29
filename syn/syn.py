@@ -1,3 +1,6 @@
+# Copyright 2026 Tim Fischer
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 """Synthesizes the points of `syn/points.toml` onto ASAP7 and prints area and timing per point.
 
 Usage: python3 syn/syn.py [filter] [--jobs N]. Needs `yosys` with the slang plugin and OpenSTA's

@@ -1,0 +1,22 @@
+# Copyright 2026 Tim Fischer
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
+# Licensing for the files that carry no header of their own: the Markdown, which would show it, the
+# files release-please and astli write or read, which take no comments or are rewritten whole, and
+# the actions lockfile, which `gh actions-lock` regenerates whole. Every other file has a header,
+# which `reuse lint` checks.
+version = 1
+
+[[annotations]]
+path = [
+  "README.md",
+  "CLAUDE.md",
+  "CHANGELOG.md",
+  "docs/**.md",
+  "astli.lock",
+  "release-please-config.json",
+  ".release-please-manifest.json",
+  ".github/workflows/actions.lock",
+]
+SPDX-FileCopyrightText = "2026 Tim Fischer"
+SPDX-License-Identifier = "Apache-2.0 WITH SHL-2.1"

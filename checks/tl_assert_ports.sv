@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // `tl_assert` on each of `NumPorts` links, e.g. the array ports of `tl_demux` and `tl_mux`. A `bind`
 // cannot loop over an array port, so it binds this instead.
 

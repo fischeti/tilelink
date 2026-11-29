@@ -1,0 +1,75 @@
+# Copyright 2026 Tim Fischer
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
+# Checks that need no simulation, so a commit stays fast: `just test` runs the tests. The message
+# is checked on its own.
+default_install_hook_types: [pre-commit, commit-msg]
+default_stages: [pre-commit]
+
+# The license texts are kept verbatim as published, trailing whitespace included.
+exclude: ^LICENSES?(/|$)
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: mixed-line-ending
+        args: [--fix=lf]
+      - id: check-merge-conflict
+      - id: check-added-large-files
+      - id: check-toml
+      - id: check-yaml
+
+  - repo: local
+    hooks:
+      - id: astli-fmt
+        name: astli fmt
+        entry: astli fmt -q
+        language: system
+        files: \.(sv|svh|v|vh)$
+      # Lint and check need the whole package: includes, the package and the other modules.
+      - id: astli-lint
+        name: astli lint
+        entry: astli lint -q
+        language: system
+        pass_filenames: false
+        files: (\.(sv|svh|v|vh)$|^astli\.toml$)
+      - id: astli-check
+        name: astli check
+        entry: astli check -q
+        language: system
+        pass_filenames: false
+        files: (\.(sv|svh|v|vh)$|^astli\.toml$)
+      # Every workflow's actions are in the lockfile; offline, so it checks coverage, not that the
+      # recorded commits still match their tags. Needs `gh extension install github/gh-actions-lock`.
+      - id: actions-lock
+        name: gh actions-lock --verify-local
+        entry: gh actions-lock --verify-local
+        language: system
+        pass_filenames: false
+        files: ^\.github/workflows/
+
+  # Every file has a copyright and license, in its header or in `REUSE.toml`, and every license
+  # named is in `LICENSES/`.
+  - repo: https://github.com/fsfe/reuse-tool
+    rev: v6.3.0
+    hooks:
+      - id: reuse
+
+  - repo: https://github.com/rhysd/actionlint
+    rev: v1.7.12
+    hooks:
+      - id: actionlint
+
+  - repo: https://github.com/crate-ci/typos
+    rev: v1.52.2
+    hooks:
+      - id: typos
+
+  - repo: https://github.com/compilerla/conventional-pre-commit
+    rev: v4.5.0
+    hooks:
+      - id: conventional-pre-commit
+        stages: [commit-msg]

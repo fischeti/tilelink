@@ -1,3 +1,6 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
 // Test for `tl_mux` with four ports in front of one out-of-order `tl_sim_mem`, on TL-UH and TL-UL
 // links.
 //   * Each port has a random master (4 in flight) with its own 256-byte window and its own
@@ -98,7 +101,7 @@ module tb_tl_mux;
   int unsigned sb_msgs[NumPorts];
   int unsigned sb_errors[NumPorts];
   int unsigned sb_pending[NumPorts];
-  int unsigned sb_reord[NumPorts];
+  int unsigned sb_reordered[NumPorts];
 
   for (genvar i = 0; i < NumPorts; i++) begin : gen_port
     tl_if #(
@@ -154,11 +157,11 @@ module tb_tl_mux;
       mst.run(NTxn); // returns after the last response
       repeat (20) @(posedge clk);
 
-      sb_msgs[i]    = sb.n_msgs;
-      sb_errors[i]  = sb.n_errors;
-      sb_pending[i] = sb.n_pending();
-      sb_reord[i]   = sb.n_reordered;
-      done[i]       = 1'b1;
+      sb_msgs[i]      = sb.n_msgs;
+      sb_errors[i]    = sb.n_errors;
+      sb_pending[i]   = sb.n_pending();
+      sb_reordered[i] = sb.n_reordered;
+      done[i]         = 1'b1;
     end
   end
 
@@ -198,8 +201,8 @@ module tb_tl_mux;
     assert ((sum(sb_errors) == 0) && (sum(sb_msgs) == NumPorts * NTxn) && (sum(sb_pending) == 0))
       else $error("%0d ports x %0d memory ops: %0d/%0d/%0d/%0d messages checked, %0d errors",
                   NumPorts, NTxn, sb_msgs[0], sb_msgs[1], sb_msgs[2], sb_msgs[3], sum(sb_errors));
-    assert (sum(sb_reord) > 0)
-      else $error("responses come back out of order: %0d reordered", sum(sb_reord));
+    assert (sum(sb_reordered) > 0)
+      else $error("responses come back out of order: %0d reordered", sum(sb_reordered));
     assert ((sum(up_viol) == 0) && (i_chk_dn.n_violations == 0))
       else $error("checkers silent on all ports: %0d/%0d/%0d/%0d up, %0d down", up_viol[0],
                   up_viol[1], up_viol[2], up_viol[3], i_chk_dn.n_violations);
