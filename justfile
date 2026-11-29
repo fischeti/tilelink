@@ -9,16 +9,17 @@ default:
 fmt:
     astli fmt
 
-# Check formatting, lint and design, every test's points included.
+# Check formatting, lint and design of the workspace, every test's and synthesis point included, and
+# tilelink with its features.
 lint:
-    astli fmt --check
-    astli lint --tests
-    astli check -q --tests
+    astli fmt --check --workspace
+    astli lint --tests --workspace --all-features
+    astli check -q --tests --workspace --all-features
 
 # Build and run every test point, or those whose name holds `filter`: `just test xbar`. `args` go
 # to `astli test`, as in `just test xbar --seeds 8`.
 test filter="" *args:
-    astli test {{filter}} {{args}} -- +verilator+quiet
+    astli test --workspace {{filter}} {{args}} -- +verilator+quiet
 
 # Remove build output.
 clean:

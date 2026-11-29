@@ -121,7 +121,7 @@ use `NoAddrOverlap`. Without it, the scoreboard fails as soon as a cut sits in f
 ## Repo layout
 
 ```
-astli.toml         package, `checks` and `vip` features, build profiles
+astli.toml         package, `checks` and `vip` features, build profiles; the workspace root
 include/tilelink/  typedef.svh, assign.svh, assertions.svh
 rtl/               tl_pkg.sv, tl_cut.sv, tl_err_slv.sv, tl_demux.sv, tl_mux.sv, tl_xbar.sv,
                    tl_to_mem.sv, tl_source_remap.sv, tl_fifo.sv, tl_cdc.sv, tl_fragmenter.sv,
@@ -129,11 +129,12 @@ rtl/               tl_pkg.sv, tl_cut.sv, tl_err_slv.sv, tl_demux.sv, tl_mux.sv, 
                    tl_burst_lock.sv (burst tracking for the demux and mux)
 checks/            protocol checkers and binds (feature `checks`)
 vip/               reusable testbench pieces (feature `vip`)
-test/              this repo's testbenches (`dev`, not exported)
+test/              this repo's testbenches, the workspace member `tilelink-test`, not exported
   tl_bfm.sv        simple master for tb_tl_assert
   tl_burst_slave.sv  simple slave for tb_tl_assert, one request at a time
   tl_atomics_order_chk.sv  order of tl_atomics' messages at the slave, for tb_tl_atomics
   mem_model.sv     SRAM-style memory with random grants and latencies, for tb_tl_to_mem
+syn/               synthesis wrappers and flow, the workspace member `tilelink-syn`; see synthesis.md
 ```
 
 ## Running
@@ -144,8 +145,8 @@ just test xbar               # the points whose name holds `xbar`
 just test xbar --seeds 8     # each under 8 random seeds
 just lint                    # astli fmt --check, lint, check of every point
 just fmt                     # astli fmt
-astli test --list            # the points
-astli test --exact 'tb_tl_xbar[Level=UL]' --seed 7 --nocapture  # one run, with its output
+astli test --workspace --list  # the points
+astli test --workspace --exact 'tb_tl_xbar[Level=UL]' --seed 7 --nocapture  # one run, with its output
 ```
 
 Every `tb_*` module is marked `(* astli_test *)`, so `astli test` finds it without a list.
@@ -158,8 +159,8 @@ prints the command that repeats it.
 Builds go to `.astli/build/`.
 
 Each testbench runs all its phases, including the ones that inject errors, in one simulation.
-Clock, reset and timeout come from chlotzli's `chl_tb_clk_rst` (feature `vip`, enabled for dev
-builds only): a run that exceeds its `MaxCycles` fails. To let error phases run,
+Clock, reset and timeout come from chlotzli's `chl_tb_clk_rst` (feature `vip`, which only
+`tilelink-test` enables): a run that exceeds its `MaxCycles` fails. To let error phases run,
 `tl_assert` has `Fatal = 0` (log and count instead of stopping), and `tl_sim_mem` has `inject_i`
 (corrupt one read response).
 

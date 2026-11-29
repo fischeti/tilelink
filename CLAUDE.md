@@ -31,7 +31,7 @@ verification before changing either.
 2. The config function in `rtl/tl_pkg.sv`, if the manager link differs.
 3. `checks/bind/tl_<name>_bind.sv`: a `tl_assert` on every port, the manager port with `MstCfg`.
 4. `test/tb_tl_<name>.sv`.
-5. `syn/syn_tl_<name>.sv` and a `[top.syn_tl_<name>]` table in `astli.toml`.
+5. `syn/syn_tl_<name>.sv` and a `[top.syn_tl_<name>]` table in `syn/astli.toml`.
 6. A row in `docs/modules.md` and in the testbench table of `docs/verification.md`. A module that
    changes a link also goes in the tables of `README.md`.
 
@@ -55,7 +55,8 @@ verification before changing either.
 - No fixed seeds. The seed comes from the test point's name or `--seed`.
 - Show that a new check can fail: break the DUT, see the test fail, restore it, and add a line to
   the list in `docs/verification.md`.
-- `checks/` and `vip/` are exported features. They must not depend on `test/` or on each other.
+- `checks/` and `vip/` are exported features. They must not depend on each other. `test/` is the
+  workspace member `tilelink-test`, which takes tilelink with both, as a dependent does.
 
 ## Prose
 

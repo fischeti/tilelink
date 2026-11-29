@@ -1,7 +1,7 @@
 # Copyright 2026 Tim Fischer
 # SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
 
-"""Synthesizes the `[top.syn_tl_*]` tables of `astli.toml` onto ASAP7 and prints area and timing per
+"""Synthesizes the `[top.*]` tables of `syn/astli.toml` onto ASAP7 and prints area and timing per
 point.
 
 Usage: python3 syn/syn.py [filter] [--jobs N]. Needs `yosys` with the slang plugin and OpenSTA's
@@ -32,7 +32,7 @@ GROUPS = ["reg2reg", "in2reg", "reg2out", "in2out"]
 
 def points(filt):
     """Yields (name, table, module, params) for each point whose name holds `filt`."""
-    tops = tomllib.loads((ROOT / "astli.toml").read_text())["top"]
+    tops = tomllib.loads((SYN / "astli.toml").read_text())["top"]
     for table, top in tops.items():
         wrapper = top.get("top", table)
         module = wrapper.removeprefix("syn_tl_")
@@ -80,17 +80,10 @@ def run(cmd, env, log):
 
 
 def filelist(table, out):
-    """The design files of the point, without the simulation checks the dev build binds in."""
-    res = subprocess.run(
-        ["astli", "files", "--top", table],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    lines = [l for l in res.stdout.splitlines() if "/checks/" not in l]
+    """The design files of the point."""
     f = out / "files.f"
-    f.write_text("\n".join(lines) + "\n")
+    with open(f, "w") as fl:
+        subprocess.run(["astli", "files", "-q", "--top", table], cwd=SYN, stdout=fl, check=True)
     return f
 
 

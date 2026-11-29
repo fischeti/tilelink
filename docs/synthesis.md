@@ -1,6 +1,6 @@
 # Synthesis
 
-`just syn [filter]` synthesizes the `[top.syn_tl_*]` tables of `astli.toml` onto ASAP7 and prints
+`just syn [filter]` synthesizes the `[top.*]` tables of `syn/astli.toml` onto ASAP7 and prints
 area and timing per point. A point is named after its module and parameters, as in the results. It
 is a check for long paths and for area that grows faster than expected, not a signoff flow: no
 placement, no wires, an ideal clock.
@@ -16,8 +16,9 @@ placement, no wires, an ideal clock.
 
 ## Flow
 
-Each point is a wrapper `syn/syn_tl_<module>.sv` with the parameters of its table, built without
-the checks. The wrapper builds the link config from integer parameters, by default a TL-UH link of
+`syn/` is a member of the workspace that depends on tilelink, so it builds tilelink as a dependent
+gets it, without the checks. Each point is a wrapper `syn/syn_tl_<module>.sv` with the parameters
+of its table. The wrapper builds the link config from integer parameters, by default a TL-UH link of
 8 bytes, 64-byte messages, atomics, hints and 4 source bits, and instantiates the module.
 `syn_tl_chain` is a path through several modules: `tl_xbar`, then `tl_fragmenter` and
 `tl_to_mem`.

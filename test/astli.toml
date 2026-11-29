@@ -1,0 +1,11 @@
+# Copyright 2026 Tim Fischer
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
+# The testbenches. tilelink comes in as a dependent gets it, with the checks and the VIP.
+[package]
+name = "tilelink-test"
+
+[dependencies]
+tilelink = { path = "..", features = ["checks", "vip"] }
+# `chl_tb_clk_rst`.
+chlotzli = { git = "https://github.com/fischeti/chlotzli.git", version = "0.1.0", features = ["vip"] }

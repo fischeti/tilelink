@@ -29,19 +29,19 @@ repos:
         entry: astli fmt -q
         language: system
         files: \.(sv|svh|v|vh)$
-      # Lint and check need the whole package: includes, the package and the other modules.
+      # Lint and check need the whole workspace: includes, the packages and the other modules.
       - id: astli-lint
         name: astli lint
-        entry: astli lint -q
+        entry: astli lint -q --workspace --all-features
         language: system
         pass_filenames: false
-        files: (\.(sv|svh|v|vh)$|^astli\.toml$)
+        files: (\.(sv|svh|v|vh)$|(^|/)astli\.toml$)
       - id: astli-check
         name: astli check
-        entry: astli check -q
+        entry: astli check -q --workspace --all-features
         language: system
         pass_filenames: false
-        files: (\.(sv|svh|v|vh)$|^astli\.toml$)
+        files: (\.(sv|svh|v|vh)$|(^|/)astli\.toml$)
       # Every workflow's actions are in the lockfile; offline, so it checks coverage, not that the
       # recorded commits still match their tags. Needs `gh extension install github/gh-actions-lock`.
       - id: actions-lock
