@@ -1,8 +1,9 @@
 // TileLink TL-UH to TL-UL converter, for a TL-UL slave: `tl_hint_term` answers Intents,
 // `tl_fragmenter` splits bursts into single beats, and `tl_atomics` turns atomics into Get and Put.
 // The manager port's config is `tl_pkg::tl_uh_to_ul_cfg(Cfg)`: the same widths, one beat per
-// message. Their limits apply: each split message costs a round trip per beat, an atomic larger
-// than a beat is denied, and one atomic is handled at a time.
+// message, no atomics, no hints. Their limits apply: each split message costs a round trip per
+// beat, an atomic larger than a beat is denied, and one atomic is handled at a time. A stage with
+// nothing to do on the `Cfg` link is wires.
 //
 // Intents are answered first, so a large one gets its HintAck without being split.
 
@@ -26,19 +27,23 @@ module tl_uh_to_ul #(
   output mst_req_t mst_req_o,
   input  mst_rsp_t mst_rsp_i
 );
-  `CHL_STATIC_ASSERT(level, Cfg.Level == tl_pkg::UH, "tl_uh_to_ul takes TL-UH")
+  `CHL_STATIC_ASSERT(cfg, tl_pkg::tl_cfg_valid(Cfg),
+                     "inconsistent Cfg; build it with tl_ul_cfg or tl_uh_cfg")
 
   localparam int unsigned     LgBus   = $clog2(Cfg.DataWidth);
-  // Between the fragmenter and the atomics adapter: TL-UH, one beat per message.
-  localparam tl_pkg::tl_cfg_t FragCfg = tl_pkg::tl_fragmenter_cfg(Cfg, LgBus);
+  // After the hint terminator: no hints.
+  localparam tl_pkg::tl_cfg_t HintCfg = tl_pkg::tl_hint_term_cfg(Cfg);
+  // After the fragmenter: one beat per message.
+  localparam tl_pkg::tl_cfg_t FragCfg = tl_pkg::tl_fragmenter_cfg(HintCfg, LgBus);
 
+  // All links have the same widths.
   slv_req_t hint_req;
   slv_rsp_t hint_rsp;
   localparam type frag_req_t = `TL_REQ_T(FragCfg);
   localparam type frag_rsp_t = `TL_RSP_T(FragCfg);
 
-  frag_req_t frag_req, atom_req;
-  frag_rsp_t frag_rsp, atom_rsp;
+  frag_req_t frag_req;
+  frag_rsp_t frag_rsp;
 
   tl_hint_term #(
     .Cfg(Cfg)
@@ -52,7 +57,7 @@ module tl_uh_to_ul #(
   );
 
   tl_fragmenter #(
-    .Cfg    (Cfg),
+    .Cfg    (HintCfg),
     .MaxSize(LgBus)
   ) i_fragmenter (
     .clk_i    (clk_i),
@@ -70,12 +75,8 @@ module tl_uh_to_ul #(
     .rst_ni   (rst_ni),
     .slv_req_i(frag_req),
     .slv_rsp_o(frag_rsp),
-    .mst_req_o(atom_req),
-    .mst_rsp_i(atom_rsp)
+    .mst_req_o(mst_req_o),
+    .mst_rsp_i(mst_rsp_i)
   );
-
-  // TL-UL has the same fields; only the config's level and largest size differ.
-  assign mst_req_o = atom_req;
-  assign atom_rsp  = mst_rsp_i;
 
 endmodule

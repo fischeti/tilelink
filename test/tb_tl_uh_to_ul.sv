@@ -7,8 +7,10 @@
 //     checkers silent.
 //   * Directed: a 32-byte Put and Get reach the memory as single beats, a 32-byte Intent not at
 //     all, and an add on the written data.
+//   * A second converter on the TL-UL memory link is wires.
 `include "tilelink/typedef.svh"
 `include "tilelink/assign.svh"
+`include "tilelink/assertions.svh"
 
 (* astli_test *)
 module tb_tl_uh_to_ul;
@@ -18,11 +20,13 @@ module tb_tl_uh_to_ul;
   (* astli_sweep = "4, 8" *)
   parameter int unsigned DataWidth = 4;
 
-  localparam tl_cfg_t Cfg    = tl_uh_cfg(.data_width(DataWidth), .size_width(3), .mst_width(2),
-                                         .max_size(5));
+  localparam tl_cfg_t Cfg    = tl_uh_cfg(.data_width(DataWidth), .mst_width(2), .max_size(5));
   localparam tl_cfg_t MstCfg = tl_uh_to_ul_cfg(Cfg);
   `TL_TYPEDEF_ALL(tl, Cfg)
   `TL_TYPEDEF_ALL(mst, MstCfg)
+
+  // The manager port fits a TL-UL slave with the same size field.
+  `TL_ASSERT_FITS(ul, MstCfg, tl_ul_cfg(.data_width(DataWidth), .mst_width(2), .size_width(3)))
 
   localparam time         TA    = 2ns;            // drive delay
   localparam time         TT    = 8ns;            // sample delay
@@ -100,10 +104,27 @@ module tb_tl_uh_to_ul;
     .tl_rsp_i(dn_rsp)
   );
 
-  // Intents sent and HintAcks returned on the master side, and messages at the memory.
-  int unsigned n_intent, n_hint_ack, n_dn_msgs;
+  // On the TL-UL link the converter has nothing to do.
+  mst_req_t ul_req;
+  mst_rsp_t ul_rsp;
+
+  tl_uh_to_ul #(
+    .Cfg(MstCfg)
+  ) i_dut_ul (
+    .clk_i    (clk),
+    .rst_ni   (rst_n),
+    .slv_req_i(dn_req),
+    .slv_rsp_o(ul_rsp),
+    .mst_req_o(ul_req),
+    .mst_rsp_i(dn_rsp)
+  );
+
+  // Intents sent and HintAcks returned on the master side, messages at the memory, and cycles in
+  // which the second converter changed a signal.
+  int unsigned n_intent, n_hint_ack, n_dn_msgs, n_not_wires;
   initial forever @(posedge clk) begin
     if (rst_n) begin
+      if ((ul_req !== dn_req) || (ul_rsp !== dn_rsp)) n_not_wires++;
       if (up_req.a_valid && up_rsp.a_ready && (up_req.a.opcode == Intent)) n_intent++;
       if (up_rsp.d_valid && up_req.d_ready && (up_rsp.d.opcode == HintAck)) n_hint_ack++;
       if (dn_req.a_valid && dn_rsp.a_ready) n_dn_msgs++; // one beat per message on TL-UL
@@ -278,6 +299,8 @@ module tb_tl_uh_to_ul;
                   i_chk_c_up.n_violations, i_chk_c_dn.n_violations);
     assert ((n_intent > 1) && (n_hint_ack == n_intent))
       else $error("%0d Intents sent, %0d HintAcks", n_intent, n_hint_ack);
+    assert (n_not_wires == 0)
+      else $error("the converter on the TL-UL link changed a signal in %0d cycles", n_not_wires);
 
     $finish;
   end

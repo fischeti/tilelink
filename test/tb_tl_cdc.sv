@@ -14,7 +14,7 @@ module tb_tl_cdc;
   (* astli_sweep = "3100, 10300, 27000" *)
   parameter int unsigned MstClkPs = 10300;
 
-  localparam tl_cfg_t Cfg = tl_uh_cfg(.data_width(4), .size_width(3), .mst_width(2));
+  localparam tl_cfg_t Cfg = tl_uh_cfg(.data_width(4), .max_size(7), .mst_width(2));
   `TL_TYPEDEF_ALL(tl, Cfg)
 
   localparam time         TA   = 2ns; // drive delay, subordinate side

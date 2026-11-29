@@ -1,5 +1,5 @@
-// TileLink protocol checker for TL-UL and TL-UH, at the level `Cfg.Level`. Struct-ported, so it can
-// be bound onto a DUT.
+// TileLink protocol checker for TL-UL and TL-UH. `Cfg` says what the link's master may send: the
+// largest message, atomics, hints. Struct-ported, so it can be bound onto a DUT.
 //
 // Unlike AXI, a sender may drop `valid` or change a beat before it is accepted (spec §4.1). The only
 // stability rule is that control fields stay constant during a burst.
@@ -21,7 +21,6 @@ module tl_assert #(
 );
   import tl_pkg::*;
 
-  localparam tl_level_e   Level  = Cfg.Level;
   localparam int unsigned ByteW  = Cfg.DataWidth;     // data bus width, in bytes
   localparam int unsigned NumSrc = 2 ** Cfg.MstWidth; // number of source IDs
 
@@ -64,10 +63,10 @@ module tl_assert #(
                      "inconsistent Cfg; build it with tl_pkg::tl_ul_cfg or tl_pkg::tl_uh_cfg")
 
   // A channel: every valid beat must be legal, accepted or not.
-  `TLA(a_opcode_legal_c, a_valid |-> a_opcode_legal(tl_req_i.a.opcode, Level),
-       "illegal A opcode for the configured conformance level")
+  `TLA(a_opcode_legal_c, a_valid |-> a_opcode_legal(tl_req_i.a.opcode, Cfg),
+       "illegal A opcode, or an atomic or hint on a link without them")
   `TLA(a_size_max, a_valid |-> (int'(tl_req_i.a.size) <= Cfg.MaxSize),
-       "A size exceeds the link's MaxSize (TL-UL: one bus word)")
+       "A size exceeds the link's MaxSize")
   `TLA(a_addr_aligned, a_valid |-> ((tl_req_i.a.address & ((1 << tl_req_i.a.size) - 1)) == 0),
        "A address is not aligned to a_size")
   `TLA(

@@ -15,7 +15,7 @@ module tb_tl_err_slv;
   parameter tl_level_e Level = UH;
 
   localparam tl_cfg_t Cfg = (Level == UL) ? tl_ul_cfg(.data_width(4), .mst_width(2)) :
-                            tl_uh_cfg(.data_width(4), .size_width(3), .mst_width(2), .max_size(5));
+                            tl_uh_cfg(.data_width(4), .mst_width(2), .max_size(5));
   `TL_TYPEDEF_ALL(tl, Cfg)
 
   localparam time         TA   = 2ns; // drive delay

@@ -15,8 +15,8 @@ module tb_tl_width_conv;
   (* astli_sweep = "UL, UH" *)
   parameter tl_level_e Level = UH;
 
-  localparam tl_cfg_t Cfg = (Level == UL) ? tl_ul_cfg(.data_width(8), .mst_width(2)) :
-                            tl_uh_cfg(.data_width(8), .size_width(3), .mst_width(2), .max_size(5));
+  localparam tl_cfg_t Cfg    = (Level == UL) ? tl_ul_cfg(.data_width(8), .mst_width(2)) :
+                               tl_uh_cfg(.data_width(8), .mst_width(2), .max_size(5));
   localparam tl_cfg_t MstCfg = tl_width_conv_cfg(Cfg, MstDataWidth);
   `TL_TYPEDEF_ALL(tl, Cfg)
   `TL_TYPEDEF_ALL(mst, MstCfg)

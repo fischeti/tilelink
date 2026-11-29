@@ -26,8 +26,7 @@ module tb_tl_downsizer;
   localparam int unsigned DataWidth    = 16;
   localparam int unsigned MstDataWidth = DataWidth / Ratio;
   localparam tl_cfg_t Cfg = (Level == UL) ? tl_ul_cfg(.data_width(DataWidth), .mst_width(2)) :
-                            tl_uh_cfg(.data_width(DataWidth), .size_width(3), .mst_width(2),
-                                      .max_size(6));
+                            tl_uh_cfg(.data_width(DataWidth), .mst_width(2), .max_size(6));
   localparam tl_cfg_t MstCfg = tl_downsizer_cfg(Cfg, MstDataWidth);
   `TL_TYPEDEF_ALL(tl, Cfg)
   `TL_TYPEDEF_ALL(mst, MstCfg)

@@ -22,7 +22,7 @@ module tb_tl_source_remap;
 
   localparam int unsigned NumPorts = 4;
   localparam tl_cfg_t     Cfg      = (Level == UL) ? tl_ul_cfg(.data_width(4), .mst_width(2)) :
-                                     tl_uh_cfg(.data_width(4), .size_width(3), .mst_width(2));
+                                     tl_uh_cfg(.data_width(4), .max_size(7), .mst_width(2));
   localparam tl_cfg_t     WideCfg  = tl_mux_cfg(Cfg, NumPorts);
   localparam tl_cfg_t     NarCfg   = tl_source_remap_cfg(WideCfg, NumIds);
   `TL_TYPEDEF_ALL(tl, Cfg)

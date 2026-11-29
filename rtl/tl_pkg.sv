@@ -1,29 +1,35 @@
 package tl_pkg;
 
-  /// TileLink conformance level.
+  /// TileLink conformance level. A link's level follows from its config: see `tl_level`.
   typedef enum logic [1:0] {
     UL, // Uncached Lightweight (single beat)
     UH, // Uncached Heavyweight (bursts, atomics, hints)
     C   // Cached (coherence; out of scope for now)
   } tl_level_e;
 
-  /// Link config. Build it with `tl_ul_cfg` or `tl_uh_cfg`, which fill in `MaxSize`.
+  /// Config of one link. Build it with `tl_ul_cfg` or `tl_uh_cfg`; a module's `tl_<module>_cfg`
+  /// gives the link on its manager port.
+  ///
+  /// The shape fields set the struct types. The contract fields say what the master may send;
+  /// they never change the types, only checks and unused logic.
   typedef struct packed {
-    /// Conformance level of the link.
-    tl_level_e   Level;
-    /// `w`: Width of the data bus in **bytes**. Must be a power of two.
+    /// Shape. `w`: Width of the data bus in **bytes**. Must be a power of two.
     int unsigned DataWidth;
-    /// `a`: Width of each address field in bits.
+    /// Shape. `a`: Width of each address field in bits.
     int unsigned AddrWidth;
-    /// `z`: Width of each size field in bits.
+    /// Shape. `z`: Width of each size field in bits.
     int unsigned SizeWidth;
-    /// Largest message on the link, log2 of its bytes. At most `2**SizeWidth - 1`. TL-UL:
-    /// `log2(DataWidth)`, so every message is one beat.
-    int unsigned MaxSize;
-    /// `o`: Number of bits needed to disambiguate per-link master sources.
+    /// Shape. `o`: Number of bits needed to disambiguate per-link master sources.
     int unsigned MstWidth;
-    /// `i`: Number of bits needed to disambiguate per-link slave sinks.
+    /// Shape. `i`: Number of bits needed to disambiguate per-link slave sinks.
     int unsigned SlvWidth;
+    /// Contract. Largest message on the link, log2 of its bytes. At least `log2(DataWidth)`, where
+    /// every message is one beat, and at most `2**SizeWidth - 1`.
+    int unsigned MaxSize;
+    /// Contract. The master may send `ArithmeticData` and `LogicalData`.
+    bit          Atomics;
+    /// Contract. The master may send `Intent`.
+    bit          Hints;
   } tl_cfg_t;
 
   /// Channel A opcodes (TL-UL and TL-UH).
@@ -88,11 +94,12 @@ package tl_pkg;
     endcase
   endfunction
 
-  /// True if an A-channel opcode is legal at the given conformance level.
-  function automatic logic a_opcode_legal(a_opcode_e op, tl_level_e level);
+  /// True if the master may send the A-channel opcode on a `cfg` link.
+  function automatic logic a_opcode_legal(a_opcode_e op, tl_cfg_t cfg);
     case (op)
-      Get, PutFullData, PutPartialData: return 1'b1; // TL-UL and up
-      ArithmeticData, LogicalData, Intent: return (level != UL); // TL-UH and up
+      Get, PutFullData, PutPartialData: return 1'b1;
+      ArithmeticData, LogicalData: return cfg.Atomics;
+      Intent: return cfg.Hints;
       default: return 1'b0; // illegal encoding
     endcase
   endfunction
@@ -112,7 +119,12 @@ package tl_pkg;
     return c;
   endfunction
 
-  /// TL-UL config. Every message is one beat: `MaxSize = log2(data_width)`. `size_width` 0 is the
+  /// Smallest size field that holds `max_size`.
+  function automatic int unsigned tl_size_width(input int unsigned max_size);
+    return (max_size > 0) ? $clog2(max_size + 1) : 1;
+  endfunction
+
+  /// TL-UL config: every message is one beat, no atomics, no hints. `size_width` 0 is the
   /// smallest that fits.
   function automatic tl_cfg_t tl_ul_cfg(
     input int unsigned data_width,
@@ -122,53 +134,75 @@ package tl_pkg;
     input int unsigned size_width = 0
   );
     tl_cfg_t c;
-    c.Level     = UL;
     c.DataWidth = data_width;
     c.AddrWidth = addr_width;
     c.MaxSize   = $clog2(data_width);
-    c.SizeWidth = (size_width != 0) ? size_width : (c.MaxSize > 0) ? $clog2(c.MaxSize + 1) : 1;
+    c.SizeWidth = (size_width != 0) ? size_width : tl_size_width(c.MaxSize);
     c.MstWidth  = mst_width;
     c.SlvWidth  = slv_width;
+    c.Atomics   = 1'b0;
+    c.Hints     = 1'b0;
     return c;
   endfunction
 
-  /// TL-UH config. `max_size` (log2 bytes) caps bursts below what `size_width` can encode; -1 is
-  /// no cap, `2**size_width - 1`.
+  /// TL-UH config: messages up to `max_size` (log2 bytes), atomics and hints. `size_width` 0 is
+  /// the smallest that fits. Clear `atomics` or `hints` for a master that never sends them.
   function automatic tl_cfg_t tl_uh_cfg(
     input int unsigned data_width,
-    input int unsigned size_width,
+    input int unsigned max_size,
     input int unsigned addr_width = 32,
     input int unsigned mst_width  = 1,
     input int unsigned slv_width  = 1,
-    input int          max_size   = -1
+    input int unsigned size_width = 0,
+    input bit          atomics    = 1'b1,
+    input bit          hints      = 1'b1
   );
     tl_cfg_t c;
-    c.Level     = UH;
     c.DataWidth = data_width;
     c.AddrWidth = addr_width;
-    c.SizeWidth = size_width;
-    c.MaxSize   = (max_size >= 0) ? max_size : 2 ** size_width - 1;
+    c.MaxSize   = max_size;
+    c.SizeWidth = (size_width != 0) ? size_width : tl_size_width(max_size);
     c.MstWidth  = mst_width;
     c.SlvWidth  = slv_width;
+    c.Atomics   = atomics;
+    c.Hints     = hints;
     return c;
   endfunction
 
-  /// True if `cfg` is consistent: a power-of-two data width, `MaxSize` encodable in `SizeWidth`,
-  /// and TL-UL single-beat. TL-C is not supported.
+  /// True if `cfg` is consistent: a power-of-two data width, and `MaxSize` at least a bus word and
+  /// encodable in `SizeWidth`.
   function automatic bit tl_cfg_valid(input tl_cfg_t cfg);
     int unsigned lg_bus = $clog2(cfg.DataWidth);
     if ((cfg.DataWidth == 0) || ((1 << lg_bus) != cfg.DataWidth)) return 0;
-    if (cfg.MaxSize > 2 ** cfg.SizeWidth - 1) return 0;
-    if ((cfg.Level == UL) && (cfg.MaxSize != lg_bus)) return 0;
-    return cfg.Level != C;
+    return (cfg.MaxSize >= lg_bus) && (cfg.MaxSize <= 2 ** cfg.SizeWidth - 1);
+  endfunction
+
+  /// True if a `link` may drive a port built for `port`: the same shape, and the link's master
+  /// sends nothing the port does not take.
+  function automatic bit tl_cfg_fits(input tl_cfg_t link, input tl_cfg_t port);
+    if ((link.DataWidth != port.DataWidth) ||
+        (link.AddrWidth != port.AddrWidth) ||
+        (link.SizeWidth != port.SizeWidth) ||
+        (link.MstWidth != port.MstWidth) ||
+        (link.SlvWidth != port.SlvWidth)) begin
+      return 0;
+    end
+    return (link.MaxSize <= port.MaxSize) &&
+           (link.Atomics <= port.Atomics) &&
+           (link.Hints <= port.Hints);
   endfunction
 
   /// Default config, so modules elaborate standalone (e.g. in a language server). Always override it.
-  localparam tl_cfg_t TlDefaultCfg = tl_uh_cfg(.data_width(4), .size_width(3));
+  localparam tl_cfg_t TlDefaultCfg = tl_uh_cfg(.data_width(4), .max_size(7));
 
   /// True if a message on the link can take more than one beat.
   function automatic bit tl_has_bursts(input tl_cfg_t cfg);
     return cfg.MaxSize > $clog2(cfg.DataWidth);
+  endfunction
+
+  /// Conformance level of a link: TL-UL if it has no bursts, atomics or hints.
+  function automatic tl_level_e tl_level(input tl_cfg_t cfg);
+    return (tl_has_bursts(cfg) || cfg.Atomics || cfg.Hints) ? UH : UL;
   endfunction
 
   /// Config of the manager port of a `tl_fragmenter` that splits messages to at most `max_size`
@@ -179,30 +213,41 @@ package tl_pkg;
     return c;
   endfunction
 
-  /// Config of the manager port of a `tl_uh_to_ul`: the same widths, TL-UL, one beat per message.
-  function automatic tl_cfg_t tl_uh_to_ul_cfg(input tl_cfg_t cfg);
+  /// Config of the manager port of a `tl_atomics`: no atomics.
+  function automatic tl_cfg_t tl_atomics_cfg(input tl_cfg_t cfg);
     tl_cfg_t c = cfg;
-    c.Level   = UL;
-    c.MaxSize = $clog2(cfg.DataWidth);
+    c.Atomics = 1'b0;
     return c;
   endfunction
 
-  /// Config of the manager port of a `tl_downsizer` to a `data_width`-byte bus. A message larger
-  /// than the narrow bus becomes a burst, so a TL-UL link turns TL-UH.
+  /// Config of the manager port of a `tl_hint_term`: no hints.
+  function automatic tl_cfg_t tl_hint_term_cfg(input tl_cfg_t cfg);
+    tl_cfg_t c = cfg;
+    c.Hints = 1'b0;
+    return c;
+  endfunction
+
+  /// Config of the manager port of a `tl_uh_to_ul`: the same widths, one beat per message, no
+  /// atomics, no hints.
+  function automatic tl_cfg_t tl_uh_to_ul_cfg(input tl_cfg_t cfg);
+    return tl_atomics_cfg(tl_fragmenter_cfg(tl_hint_term_cfg(cfg), $clog2(cfg.DataWidth)));
+  endfunction
+
+  /// Config of the manager port of a `tl_downsizer` to a `data_width`-byte bus. Messages stay the
+  /// same, so one larger than the narrow bus becomes a burst.
   function automatic tl_cfg_t tl_downsizer_cfg(input tl_cfg_t cfg, input int unsigned data_width);
     tl_cfg_t c = cfg;
     c.DataWidth = data_width;
-    if (cfg.MaxSize > $clog2(data_width)) c.Level = UH;
     return c;
   endfunction
 
-  /// Config of the manager port of a `tl_upsizer` to a `data_width`-byte bus. TL-UL stays TL-UL, so
-  /// its largest size grows to the wider bus word, and `SizeWidth` with it if needed.
+  /// Config of the manager port of a `tl_upsizer` to a `data_width`-byte bus. `MaxSize` is at
+  /// least the wider bus word, and `SizeWidth` grows with it if needed.
   function automatic tl_cfg_t tl_upsizer_cfg(input tl_cfg_t cfg, input int unsigned data_width);
     tl_cfg_t c = cfg;
     c.DataWidth = data_width;
-    if (cfg.Level == UL) c.MaxSize = $clog2(data_width);
-    if (c.MaxSize > 2 ** c.SizeWidth - 1) c.SizeWidth = $clog2(c.MaxSize + 1);
+    if (c.MaxSize < $clog2(data_width)) c.MaxSize = $clog2(data_width);
+    if (c.MaxSize > 2 ** c.SizeWidth - 1) c.SizeWidth = tl_size_width(c.MaxSize);
     return c;
   endfunction
 

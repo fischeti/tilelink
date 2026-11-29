@@ -1,7 +1,7 @@
 // Test for `tl_to_mem` in front of `mem_model`, on a TL-UH and a TL-UL link.
 //   * Random traffic (TL-UH: all opcodes, bursts), 4 in flight, random grants and latencies, random
-//     D backpressure: scoreboard and checker clean, atomics denied, the credit limit and the
-//     descriptor FIFO limit are reached.
+//     D backpressure: scoreboard and checker clean, atomics done on the memory and those larger
+//     than a bus word denied, the credit limit and the descriptor FIFO limit are reached.
 //   * TL-UH, ideal memory, no backpressure: an 8-beat Get and an 8-beat Put each take one beat per
 //     cycle.
 `include "tilelink/typedef.svh"
@@ -17,7 +17,7 @@ module tb_tl_to_mem;
   parameter tl_level_e Level = UH;
 
   localparam tl_cfg_t Cfg = (Level == UL) ? tl_ul_cfg(.data_width(4), .mst_width(2)) :
-                            tl_uh_cfg(.data_width(4), .size_width(3), .mst_width(2), .max_size(5));
+                            tl_uh_cfg(.data_width(4), .mst_width(2), .max_size(5));
   `TL_TYPEDEF_ALL(tl, Cfg)
 
   localparam time         TA             = 2ns; // drive delay
@@ -167,13 +167,13 @@ module tb_tl_to_mem;
   typedef tl_a_beat #(.Cfg(Cfg)) a_beat_t;
   typedef tl_d_beat #(.Cfg(Cfg)) d_beat_t;
 
-  /// Atomics must be denied.
+  /// Atomics larger than a bus word must be denied.
   class mem_scoreboard extends tl_scoreboard #(.Cfg(Cfg));
     function new(mailbox #(a_beat_t) a_mbx, mailbox #(d_beat_t) d_mbx);
       super.new(a_mbx, d_mbx);
     endfunction
     virtual function bit expect_denied(input a_beat_t a0);
-      return (a0.opcode == ArithmeticData) || (a0.opcode == LogicalData);
+      return a_opcode_is_atomic(a0.opcode) && (int'(a0.size) > $clog2(Cfg.DataWidth));
     endfunction
   endclass
 

@@ -18,7 +18,7 @@ module tb_tl_mux;
 
   localparam int unsigned NumPorts = 4;
   localparam tl_cfg_t     Cfg      = (Level == UL) ? tl_ul_cfg(.data_width(4), .mst_width(2)) :
-                                     tl_uh_cfg(.data_width(4), .size_width(3), .mst_width(2));
+                                     tl_uh_cfg(.data_width(4), .max_size(7), .mst_width(2));
   localparam tl_cfg_t     MstCfg   = tl_mux_cfg(Cfg, NumPorts);
   `TL_TYPEDEF_ALL(tl, Cfg)
   `TL_TYPEDEF_ALL(mst, MstCfg)

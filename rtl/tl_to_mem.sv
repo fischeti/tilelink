@@ -1,17 +1,19 @@
-// TileLink (TL-UH) to an SRAM-style memory interface.
+// TileLink to an SRAM-style memory interface.
 //
 //   Get                         -> one read per D beat, AccessAckData with the read data
 //   PutFullData, PutPartialData -> one write per A beat (`mem_be_o` = mask), AccessAck after the
 //                                  last write's `mem_rvalid_i`
 //   Intent                      -> HintAck, no access
-//   ArithmeticData, LogicalData -> denied, no access (use an atomics adapter in front)
+//   ArithmeticData, LogicalData -> a read and a write, by a `tl_atomics` in front; larger than a
+//                                  bus word: denied. On a link without atomics it is wires.
 //
 // Memory interface: `mem_req_o` and the request fields stay stable until `mem_gnt_i`. Every granted
 // request, read or write, gets one `mem_rvalid_i`, in order, any number of cycles later.
 // `MaxOutstanding` bounds the granted requests whose response the D channel has not yet taken; the
 // responses are buffered, so `mem_rvalid_i` is never stalled.
 //
-// Responses come back in request order. A `corrupt` write beat is written as is.
+// Responses come back in request order, except an atomic's: it may come before or after those of
+// other requests in flight. A `corrupt` write beat is written as is.
 
 `include "tilelink/typedef.svh"
 `include "chlotzli/registers.svh"
@@ -44,6 +46,21 @@ module tl_to_mem #(
   import tl_pkg::*;
   `CHL_STATIC_ASSERT(cfg, tl_pkg::tl_cfg_valid(Cfg),
                      "inconsistent Cfg; build it with tl_ul_cfg or tl_uh_cfg")
+
+  // Atomics become a Get and a Put, so none reaches the logic below.
+  req_t req;
+  rsp_t rsp;
+
+  tl_atomics #(
+    .Cfg(Cfg)
+  ) i_atomics (
+    .clk_i    (clk_i),
+    .rst_ni   (rst_ni),
+    .slv_req_i(slv_req_i),
+    .slv_rsp_o(slv_rsp_o),
+    .mst_req_o(req),
+    .mst_rsp_i(rsp)
+  );
 
   typedef `TL_SIZE_T(Cfg) size_t;
   typedef `TL_SOURCE_T(Cfg) source_t;
@@ -82,9 +99,9 @@ module tl_to_mem #(
     .clk_i  (clk_i),
     .rst_ni (rst_ni),
     .flush_i(1'b0),
-    .valid_i(slv_req_i.a_valid),
-    .ready_o(slv_rsp_o.a_ready),
-    .data_i (slv_req_i.a),
+    .valid_i(req.a_valid),
+    .ready_o(rsp.a_ready),
+    .data_i (req.a),
     .valid_o(a_valid),
     .ready_i(a_pop),
     .data_o (a),
@@ -179,37 +196,34 @@ module tl_to_mem #(
   assign rsp_valid = rsp_fifo_valid || mem_rvalid_i;
   assign rsp_data  = rsp_fifo_valid ? rsp_fifo_data : mem_rdata_i;
 
-  cnt_t      d_cnt_d, d_cnt_q; // D beats (Get, denied) or write responses (Put) done so far
+  cnt_t      d_cnt_d, d_cnt_q; // D beats (Get) or write responses (Put) done so far
   cnt_t      d_last;           // index of the last of them
   d_opcode_e d_op;
-  logic      d_deny, d_hs;
+  logic      d_hs;
 
   assign d_op   = a_to_d_opcode(desc.op);
-  assign d_deny = a_opcode_is_atomic(desc.op);
   assign d_last = is_put(desc.op) ? accesses_m1(desc.op, desc.size) :
                   cnt_t'(tl_msg_beats(Cfg, d_opcode_has_data(d_op), int'(desc.size)) - 1);
-  assign d_hs   = slv_rsp_o.d_valid && slv_req_i.d_ready;
+  assign d_hs   = rsp.d_valid && req.d_ready;
 
   always_comb begin
-    slv_rsp_o.d         = '0;
-    slv_rsp_o.d.opcode  = d_op;
-    slv_rsp_o.d.size    = desc.size;
-    slv_rsp_o.d.source  = desc.source;
-    slv_rsp_o.d.denied  = d_deny;
-    slv_rsp_o.d.corrupt = d_deny && d_opcode_has_data(d_op);
-    slv_rsp_o.d.data    = (desc.op == Get) ? rsp_data : '0;
-    slv_rsp_o.d_valid   = 1'b0;
-    rsp_pop             = 1'b0;
+    rsp.d        = '0;
+    rsp.d.opcode = d_op;
+    rsp.d.size   = desc.size;
+    rsp.d.source = desc.source;
+    rsp.d.data   = (desc.op == Get) ? rsp_data : '0;
+    rsp.d_valid  = 1'b0;
+    rsp_pop      = 1'b0;
     if (desc_valid) begin
       if (desc.op == Get) begin
-        slv_rsp_o.d_valid = rsp_valid;
-        rsp_pop           = d_hs;
+        rsp.d_valid = rsp_valid;
+        rsp_pop     = d_hs;
       end else if (is_put(desc.op)) begin
         // Earlier write responses are taken silently; the last one sends the AccessAck.
-        slv_rsp_o.d_valid = rsp_valid && (d_cnt_q == d_last);
-        rsp_pop           = rsp_valid && ((d_cnt_q != d_last) || d_hs);
+        rsp.d_valid = rsp_valid && (d_cnt_q == d_last);
+        rsp_pop     = rsp_valid && ((d_cnt_q != d_last) || d_hs);
       end else begin
-        slv_rsp_o.d_valid = 1'b1;
+        rsp.d_valid = 1'b1;
       end
     end
   end

@@ -1,7 +1,7 @@
 // TileLink downsizer: from a `Cfg.DataWidth`-byte bus to a `MstDataWidth`-byte one. The manager
 // port's config is `tl_pkg::tl_downsizer_cfg(Cfg, MstDataWidth)`: a message larger than the narrow
-// bus becomes a burst there, so a TL-UL link turns TL-UH. Put `tl_uh_to_ul` behind it for a TL-UL
-// slave. Messages keep their opcode, size, source and address; only beats change.
+// bus becomes a burst there, so a link without bursts gets them. Put `tl_uh_to_ul` behind it for a
+// TL-UL slave. Messages keep their opcode, size, source and address; only beats change.
 //
 // A: each wide data beat goes out as one narrow beat per active narrow slice, at full rate. Its
 // first slice is passed through and the beat taken from the master, the rest come from a register,

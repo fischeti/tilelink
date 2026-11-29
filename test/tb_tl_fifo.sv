@@ -14,7 +14,7 @@ module tb_tl_fifo;
   (* astli_sweep = "0, 1, 4" *)
   parameter int unsigned Depth = 2;
 
-  localparam tl_cfg_t Cfg = tl_uh_cfg(.data_width(4), .size_width(3), .mst_width(3));
+  localparam tl_cfg_t Cfg = tl_uh_cfg(.data_width(4), .max_size(7), .mst_width(3));
   `TL_TYPEDEF_ALL(tl, Cfg)
 
   localparam time         TA   = 2ns; // drive delay

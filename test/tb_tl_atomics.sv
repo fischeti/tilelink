@@ -27,8 +27,10 @@ module tb_tl_atomics;
   (* astli_sweep = "0, 1" *)
   parameter bit Bursts = 1'b0;
 
-  localparam tl_cfg_t Cfg = tl_uh_cfg(.data_width(DataWidth), .size_width(3), .mst_width(2),
-                                      .max_size(Bursts ? 5 : $clog2(DataWidth)));
+  localparam tl_cfg_t Cfg    = tl_uh_cfg(.data_width(DataWidth), .size_width(3), .mst_width(2),
+                                         .max_size(Bursts ? 5 : $clog2(DataWidth)));
+  // The manager port: the same link without atomics.
+  localparam tl_cfg_t MstCfg = tl_atomics_cfg(Cfg);
   `TL_TYPEDEF_ALL(tl, Cfg)
 
   localparam time         TA   = 2ns; // drive delay
@@ -74,7 +76,7 @@ module tb_tl_atomics;
   );
 
   tl_sim_mem #(
-    .Cfg           (Cfg),
+    .Cfg           (MstCfg),
     .MaxOutstanding(4),
     .OutOfOrder    (1'b1),
     .MaxStall      (3)
@@ -97,7 +99,7 @@ module tb_tl_atomics;
     .tl_rsp_i(up_rsp)
   );
   tl_assert #(
-    .Cfg  (Cfg),
+    .Cfg  (MstCfg),
     .Fatal(1'b0)
   ) i_chk_dn (
     .clk_i   (clk),
@@ -160,7 +162,7 @@ module tb_tl_atomics;
   );
 
   tl_err_slv #(
-    .Cfg(Cfg)
+    .Cfg(MstCfg)
   ) i_err (
     .clk_i    (clk),
     .rst_ni   (rst_n),
@@ -178,7 +180,7 @@ module tb_tl_atomics;
     .tl_rsp_i(e_up_rsp)
   );
   tl_assert #(
-    .Cfg  (Cfg),
+    .Cfg  (MstCfg),
     .Fatal(1'b0)
   ) i_chk_e_dn (
     .clk_i   (clk),
@@ -232,7 +234,7 @@ module tb_tl_atomics;
   );
 
   tl_sim_mem #(
-    .Cfg           (Cfg),
+    .Cfg           (MstCfg),
     .MaxOutstanding(4),
     .OutOfOrder    (1'b1),
     .MaxStall      (3)

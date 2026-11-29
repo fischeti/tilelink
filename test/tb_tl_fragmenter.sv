@@ -20,7 +20,7 @@ module tb_tl_fragmenter;
   (* astli_sweep = "2, 3, 5" *)
   parameter int unsigned MaxSize = 3;
 
-  localparam tl_cfg_t Cfg = tl_uh_cfg(.data_width(4), .size_width(3), .mst_width(2), .max_size(5));
+  localparam tl_cfg_t Cfg    = tl_uh_cfg(.data_width(4), .mst_width(2), .max_size(5));
   localparam tl_cfg_t MstCfg = tl_fragmenter_cfg(Cfg, MaxSize);
   `TL_TYPEDEF_ALL(tl, Cfg)
   `TL_TYPEDEF_ALL(mst, MstCfg)

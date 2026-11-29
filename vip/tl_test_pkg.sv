@@ -318,26 +318,17 @@ package tl_test_pkg;
     function automatic a_beat_t rand_a_beat();
       a_beat_t     b = new;
       a_opcode_e   op;
+      a_opcode_e   ops[$] = '{Get, PutFullData, PutPartialData};
       int unsigned max_size;
       size_t       size;
-      // TL-UL and `MemOpsOnly` allow only Get and Put.
-      if (MemOpsOnly || (Cfg.Level == UL)) begin
-        case ($urandom_range(0, 2))
-          0: op = Get;
-          1: op = PutFullData;
-          default: op = PutPartialData;
-        endcase
-      end else begin
-        case ($urandom_range(0, 5))
-          0: op = Get;
-          1: op = PutFullData;
-          2: op = PutPartialData;
-          3: op = ArithmeticData;
-          4: op = LogicalData;
-          default: op = Intent;
-        endcase
+      // Atomics and hints only where the link has them, and never with `MemOpsOnly`.
+      if (!MemOpsOnly && Cfg.Atomics) begin
+        ops.push_back(ArithmeticData);
+        ops.push_back(LogicalData);
       end
-      // Up to MaxBurstBeats, capped by the link (TL-UL: one beat).
+      if (!MemOpsOnly && Cfg.Hints) ops.push_back(Intent);
+      op       = ops[$urandom_range(0, ops.size()-1)];
+      // Up to MaxBurstBeats, capped by the link.
       max_size = $clog2(Cfg.DataWidth) + $clog2(MaxBurstBeats);
       if (max_size > Cfg.MaxSize) max_size = Cfg.MaxSize;
       size = size_t'($urandom_range(0, max_size));

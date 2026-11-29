@@ -12,7 +12,7 @@ bind tl_atomics tl_assert #(
   .tl_rsp_i(slv_rsp_o)
 );
 bind tl_atomics tl_assert #(
-  .Cfg(Cfg)
+  .Cfg(MstCfg)
 ) i_tl_assert_mst (
   .clk_i   (clk_i),
   .rst_ni  (rst_ni),

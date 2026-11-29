@@ -1,6 +1,6 @@
 // TileLink upsizer: from a `Cfg.DataWidth`-byte bus to a `MstDataWidth`-byte one. The manager port's
-// config is `tl_pkg::tl_upsizer_cfg(Cfg, MstDataWidth)`: the same level, with a TL-UL link's
-// largest size grown to the wider bus word. Messages keep their opcode, size, source and address;
+// config is `tl_pkg::tl_upsizer_cfg(Cfg, MstDataWidth)`: the largest size is at least the wider
+// bus word. Messages keep their opcode, size, source and address;
 // only beats change.
 //
 // A: narrow data beats are gathered into wide ones, each into the slice its address and beat

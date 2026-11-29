@@ -2,7 +2,9 @@
 //   * Legal traffic, including dropping valid and changing an unaccepted beat: no violation.
 //   * Misaligned Get, size above `MaxSize`, control change mid-burst, source reuse, response without
 //     request: each must be flagged.
-//   * The config constructors fill in `SizeWidth` and `MaxSize`; `tl_cfg_valid` rejects bad configs.
+//   * An atomic and an Intent are legal on the link, and flagged on the same link without them.
+//   * The config constructors fill in `SizeWidth`, `MaxSize`, `Atomics` and `Hints`; `tl_cfg_valid`
+//     rejects bad configs; `tl_cfg_fits` takes a link that sends no more than the port takes.
 // The bus is reset between phases.
 `include "tilelink/typedef.svh"
 
@@ -10,7 +12,7 @@
 module tb_tl_assert;
   import tl_pkg::*;
   // Bursts up to 16 bytes, below the 128 a 3-bit size could encode.
-  localparam tl_cfg_t Cfg = tl_uh_cfg(.data_width(4), .size_width(3), .mst_width(2), .max_size(4));
+  localparam tl_cfg_t Cfg = tl_uh_cfg(.data_width(4), .mst_width(2), .max_size(4));
   `TL_TYPEDEF_ALL(tl, Cfg)
 
   logic clk, rst_n, force_stall;
@@ -53,6 +55,17 @@ module tb_tl_assert;
     .Cfg  (Cfg),
     .Fatal(1'b0)
   ) i_tl_assert (
+    .clk_i   (clk),
+    .rst_ni  (rst_n),
+    .tl_req_i(req),
+    .tl_rsp_i(rsp)
+  );
+
+  // The same bus, checked as a link without atomics and hints.
+  tl_assert #(
+    .Cfg  (tl_hint_term_cfg(tl_atomics_cfg(Cfg))),
+    .Fatal(1'b0)
+  ) i_tl_assert_plain (
     .clk_i   (clk),
     .rst_ni  (rst_n),
     .tl_req_i(req),
@@ -124,6 +137,7 @@ module tb_tl_assert;
   endtask
 
   initial begin
+    automatic int unsigned n_plain;
     phase_reset();
 
     // ---- legal: drop valid and change a beat while stalled, then normal traffic ----
@@ -161,6 +175,28 @@ module tb_tl_assert;
     req_direct.a_valid = 1'b1;
     @(negedge clk);
     assert (fired()) else $error("32-byte Get on a 16-byte MaxSize link -> a_size_max fires");
+
+    // ---- atomic and Intent, offered but never accepted ----
+    phase_reset();
+    @(negedge clk);
+    use_direct          = 1'b1;
+    req_direct.a        = mk_get(32'h0000_0200, 3'd2, 2'd1);
+    req_direct.a.opcode = ArithmeticData;
+    req_direct.a_valid  = 1'b1;
+    n_plain             = i_tl_assert_plain.n_violations;
+    @(negedge clk);
+    assert (!fired() && (i_tl_assert_plain.n_violations > n_plain))
+      else $error("atomic -> legal with Atomics, a_opcode_legal_c fires without");
+    req_direct.a.opcode = Intent;
+    n_plain             = i_tl_assert_plain.n_violations;
+    @(negedge clk);
+    assert (!fired() && (i_tl_assert_plain.n_violations > n_plain))
+      else $error("Intent -> legal with Hints, a_opcode_legal_c fires without");
+    req_direct.a.opcode = Get;
+    n_plain             = i_tl_assert_plain.n_violations;
+    @(negedge clk);
+    assert (!fired() && (i_tl_assert_plain.n_violations == n_plain))
+      else $error("Get -> legal with and without atomics and hints");
 
     // ---- control change mid-burst ----
     phase_reset();
@@ -214,31 +250,62 @@ module tb_tl_assert;
     begin
       automatic tl_cfg_t ul8 = tl_ul_cfg(.data_width(8));
       automatic tl_cfg_t ul1 = tl_ul_cfg(.data_width(1));
-      automatic tl_cfg_t uh = tl_uh_cfg(.data_width(4), .size_width(3));
-      automatic tl_cfg_t bad_ul = ul8;
+      automatic tl_cfg_t uh = tl_uh_cfg(.data_width(4), .max_size(7));
+      automatic tl_cfg_t bad_small = uh;
       automatic tl_cfg_t bad_max = uh;
       automatic tl_cfg_t bad_width = uh;
-      bad_ul.MaxSize      = 4;
+      // A TL-UL port with the size field of `uh`, and `uh` ports without atomics or with another
+      // source width.
+      automatic tl_cfg_t ul4 = tl_ul_cfg(.data_width(4), .size_width(3));
+      automatic tl_cfg_t uh_plain = tl_uh_cfg(.data_width(4), .max_size(7), .atomics(1'b0));
+      automatic tl_cfg_t uh_src = tl_uh_cfg(.data_width(4), .max_size(7), .mst_width(2));
+      bad_small.MaxSize   = 1;
       bad_max.MaxSize     = 8;
       bad_width.DataWidth = 6;
       assert ((ul8.SizeWidth == 2) &&
               (ul8.MaxSize == 3) &&
               (ul1.SizeWidth == 1) &&
               (ul1.MaxSize == 0) &&
+              (uh.SizeWidth == 3) &&
               (uh.MaxSize == 7) &&
+              (Cfg.SizeWidth == 3) &&
               (Cfg.MaxSize == 4))
-        else $error(
-            "config constructors: UL8 %0d/%0d, UL1 %0d/%0d (SizeWidth/MaxSize), UH MaxSize %0d",
-            ul8.SizeWidth, ul8.MaxSize, ul1.SizeWidth, ul1.MaxSize, uh.MaxSize
-        );
+        else $error("config constructors: UL8 %0d/%0d, UL1 %0d/%0d, UH %0d/%0d (SizeWidth/MaxSize)",
+                    ul8.SizeWidth, ul8.MaxSize, ul1.SizeWidth, ul1.MaxSize, uh.SizeWidth,
+                    uh.MaxSize);
+      assert (!ul8.Atomics &&
+              !ul8.Hints &&
+              uh.Atomics &&
+              uh.Hints &&
+              !uh_plain.Atomics &&
+              uh_plain.Hints)
+        else $error("config constructors: TL-UL has no atomics and hints, TL-UH has both");
+      assert ((tl_level(ul8) == UL) &&
+              (tl_level(uh) == UH) &&
+              (tl_level(uh_plain) == UH) &&
+              (tl_level(tl_uh_to_ul_cfg(uh)) == UL))
+        else $error("tl_level: TL-UL only without bursts, atomics and hints");
       assert (tl_cfg_valid(ul8) &&
               tl_cfg_valid(ul1) &&
               tl_cfg_valid(uh) &&
               tl_cfg_valid(Cfg) &&
-              !tl_cfg_valid(bad_ul) &&
+              !tl_cfg_valid(bad_small) &&
               !tl_cfg_valid(bad_max) &&
               !tl_cfg_valid(bad_width))
-        else $error("tl_cfg_valid: UL bursts, MaxSize beyond SizeWidth, odd DataWidth rejected");
+        else $error("tl_cfg_valid: MaxSize below a bus word or beyond SizeWidth, odd DataWidth");
+      assert (tl_cfg_fits(uh, uh) &&
+              tl_cfg_fits(ul4, uh) &&
+              tl_cfg_fits(uh_plain, uh) &&
+              tl_cfg_fits(tl_atomics_cfg(uh), uh_plain) &&
+              tl_cfg_fits(tl_uh_to_ul_cfg(uh), ul4))
+        else $error("tl_cfg_fits: a link that sends no more than the port takes fits");
+      assert (!tl_cfg_fits(uh, ul4) &&
+              !tl_cfg_fits(uh, uh_plain) &&
+              !tl_cfg_fits(tl_hint_term_cfg(uh), uh_plain) &&
+              !tl_cfg_fits(tl_fragmenter_cfg(uh, 2), ul4) &&
+              !tl_cfg_fits(uh, uh_src) &&
+              !tl_cfg_fits(tl_uh_to_ul_cfg(uh), tl_ul_cfg(.data_width(4))))
+        else $error("tl_cfg_fits: bursts, atomics, hints or other widths do not fit");
     end
 
     $finish;
