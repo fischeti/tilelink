@@ -2,7 +2,7 @@
 name = "tilelink"
 sources = ["rtl", "include"]
 include-dirs = ["include"]
-dev = ["test/**"]
+dev = ["test/**", "syn/**"]
 dev-features = ["checks", "vip", "chlotzli/vip"]
 
 [features]

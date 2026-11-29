@@ -1,0 +1,74 @@
+# Synthesis
+
+`just syn [filter]` synthesizes the points of `syn/points.toml` onto ASAP7 and prints area and
+timing per point. It is a check for long paths and for area that grows faster than expected, not a
+signoff flow: no placement, no wires, an ideal clock.
+
+## Setup
+
+- yosys with the yosys-slang plugin, e.g. from OSS CAD Suite.
+- OpenSTA's `sta`, built from source.
+- The ASAP7 RVT TT liberty files from OpenROAD-flow-scripts (`flow/platforms/asap7/lib/NLDM`:
+  `AO`, `OA`, `INVBUF`, `SIMPLE` and `SEQ`), unpacked into one directory, named in `ASAP7_LIB`.
+
+`yosys` and `sta` come from the path, or from `YOSYS` and `STA`.
+
+## Flow
+
+Each point is a wrapper `syn/syn_tl_<module>.sv`: it builds the link config from integer
+parameters, by default a TL-UH link of 8 bytes, 64-byte messages, atomics, hints and 4 source bits,
+and instantiates the module. `syn_tl_chain` is a path through several modules: `tl_xbar`, then
+`tl_fragmenter` and `tl_to_mem`.
+
+- `syn/synth.tcl`: yosys maps the wrapper for delay, with a 100 ps target, so that ABC buffers and
+  sizes. It leaves out ABC's `dc2`, which turns parallel-prefix adders into ripple-carry ones.
+- `syn/sta.tcl`: OpenSTA times the netlist as if a flop drove every input and took every output:
+  inputs from a flop's `QN`, outputs into a flop's `D`, no input or output delay. A clock `X_clk_i`
+  times the ports `X_*`.
+
+Each column is the period that one path group needs, in ps: flop to flop inside the module
+(reg→reg), input to flop (in→reg), flop to output (reg→out), and input to output (in→out). The
+in→out paths add up when modules are chained. `build/syn/summary.json` names the ends of each
+worst path, `build/syn/<point>/` holds the netlist and logs.
+
+## Results
+
+| Point | Area µm² | kGE | Flops | reg→reg | in→reg | reg→out | in→out |
+|---|---|---|---|---|---|---|---|
+| cut.NumCuts=1 | 264.9 | 4.54 | 400 | 219 | 160 | 183 | - |
+| fifo.ADepth=2.DDepth=2 | 268.5 | 4.60 | 402 | 234 | 164 | 196 | - |
+| cdc.Depth=4 | 574.6 | 9.85 | 832 | 337 | 179 | 217 | - |
+| err_slv | 14.0 | 0.24 | 16 | 275 | 194 | 128 | - |
+| demux.NumPorts=2 | 26.1 | 0.45 | 11 | 346 | 264 | 264 | 181 |
+| demux.NumPorts=4 | 42.7 | 0.73 | 21 | 493 | 386 | 409 | 300 |
+| demux.NumPorts=8 | 102.7 | 1.76 | 35 | 536 | 445 | 452 | 361 |
+| mux.NumPorts=2 | 30.4 | 0.52 | 7 | 348 | 257 | 282 | 191 |
+| mux.NumPorts=4 | 73.2 | 1.25 | 10 | 481 | 387 | 416 | 307 |
+| mux.NumPorts=8 | 161.4 | 2.77 | 13 | 512 | 397 | 464 | 352 |
+| xbar.NumSlvPorts=2.NumMstPorts=2 | 140.1 | 2.40 | 78 | 511 | 413 | 397 | 359 |
+| xbar.NumSlvPorts=4.NumMstPorts=4 | 582.0 | 9.98 | 204 | 604 | 580 | 521 | 514 |
+| xbar.NumSlvPorts=8.NumMstPorts=8 | 2295.6 | 39.36 | 544 | 719 | 705 | 633 | 619 |
+| source_remap.NumIds=2 | 15.0 | 0.26 | 17 | 274 | 216 | 176 | 126 |
+| source_remap.NumIds=4 | 22.7 | 0.39 | 28 | 310 | 228 | 205 | 193 |
+| source_remap.NumIds=8 | 38.7 | 0.66 | 49 | 331 | 238 | 234 | 204 |
+| source_remap.NumIds=16 | 71.0 | 1.22 | 90 | 365 | 245 | 264 | 260 |
+| fragmenter.MstMaxSize=3 | 84.3 | 1.45 | 63 | 725 | 562 | 735 | 578 |
+| atomics | 415.6 | 7.13 | 204 | 743 | 688 | 1266 | 497 |
+| hint_term | 16.7 | 0.29 | 11 | 288 | 190 | 250 | 87 |
+| uh_to_ul | 476.0 | 8.16 | 270 | 1229 | 1099 | 1238 | 847 |
+| to_mem | 679.0 | 11.64 | 592 | 1295 | 688 | 733 | 506 |
+| to_mem.MaxSize=3.Atomics=0.Hints=0 | 270.4 | 4.64 | 380 | 392 | 275 | 249 | 76 |
+| downsizer.MstDataWidth=4 | 144.6 | 2.48 | 185 | 229 | 209 | 226 | 178 |
+| upsizer.MstDataWidth=16 | 261.9 | 4.49 | 307 | 278 | 259 | 345 | 332 |
+| width_conv.MstDataWidth=4 | 144.6 | 2.48 | 185 | 229 | 209 | 226 | 178 |
+| chain | 1325.2 | 22.72 | 867 | 1543 | 1506 | 1348 | 1364 |
+
+- The longest paths are in `tl_atomics`: from the held atomic (`req_q`) through the operand shifts,
+  the add or compare and the shift back to `mst_req_o.a.data`. `tl_uh_to_ul` and `tl_to_mem` on a
+  link with atomics hold one, and the chain's flop to flop path is this one.
+- In `tl_demux`, `tl_mux` and `tl_xbar`, the worst paths run from a `tl_burst_lock` counter through
+  the arbiter to the next count.
+- In the chain, A's ready goes back from `tl_to_mem` through `tl_fragmenter` and the xbar without
+  a flop. Its in→out time is below the sum of the three modules' in→out times.
+- Area grows linearly in `NumPorts` for `tl_demux` and `tl_mux`, in `NumIds` for
+  `tl_source_remap`, and with the square of the ports for `tl_xbar`.

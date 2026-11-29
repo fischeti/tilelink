@@ -9,6 +9,7 @@ verification before changing either.
 - `just lint`: format check, lint, and a check of every test point. Run it before finishing.
 - `just test [filter]`: build and run the test points, e.g. `just test xbar`.
 - `just fmt`: format everything. Don't align code by hand.
+- `just syn [filter]`: synthesize onto ASAP7 and print area and timing; see `docs/synthesis.md`.
 - Read exit codes directly (`cmd > log; echo $?`). A pipe into `tail` hides a failure.
 - A new or changed testbench may loop without advancing time, which `MaxCycles` does not catch.
   Run it under a time and memory limit first.
@@ -30,7 +31,8 @@ verification before changing either.
 2. The config function in `rtl/tl_pkg.sv`, if the manager link differs.
 3. `checks/bind/tl_<name>_bind.sv`: a `tl_assert` on every port, the manager port with `MstCfg`.
 4. `test/tb_tl_<name>.sv`.
-5. A row in `docs/modules.md` and in the testbench table of `docs/verification.md`. A module that
+5. `syn/syn_tl_<name>.sv` and a point in `syn/points.toml`.
+6. A row in `docs/modules.md` and in the testbench table of `docs/verification.md`. A module that
    changes a link also goes in the tables of `README.md`.
 
 ## RTL style

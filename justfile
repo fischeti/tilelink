@@ -20,3 +20,8 @@ test filter="" *args:
 # Remove build output.
 clean:
     astli clean
+
+# Synthesize every point onto ASAP7, or those whose name holds `filter`: `just syn xbar`. See
+# docs/synthesis.md for the tools it needs.
+syn filter="":
+    python3 syn/syn.py {{filter}}

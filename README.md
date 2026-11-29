@@ -230,6 +230,7 @@ Requires `astli` >= 0.7, Verilator >= 5.050, and `just`.
 just lint         # format check, lint, and compile check for all test targets
 just test         # build and run all tests
 just test xbar    # run tests matching `xbar`
+just syn          # synthesize onto ASAP7, see docs/synthesis.md
 ```
 
 See [docs/verification.md](docs/verification.md) for details on the protocol checker, testbench
