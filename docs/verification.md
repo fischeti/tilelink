@@ -129,12 +129,15 @@ rtl/               tl_pkg.sv, tl_cut.sv, tl_err_slv.sv, tl_demux.sv, tl_mux.sv, 
                    tl_burst_lock.sv (burst tracking for the demux and mux)
 checks/            protocol checkers and binds (feature `checks`)
 vip/               reusable testbench pieces (feature `vip`)
-test/              this repo's testbenches, the workspace member `tilelink-test`, not exported
-  tl_bfm.sv        simple master for tb_tl_assert
-  tl_burst_slave.sv  simple slave for tb_tl_assert, one request at a time
-  tl_atomics_order_chk.sv  order of tl_atomics' messages at the slave, for tb_tl_atomics
-  mem_model.sv     SRAM-style memory with random grants and latencies, for tb_tl_to_mem
-syn/               synthesis wrappers and flow, the workspace member `tilelink-syn`; see synthesis.md
+test/              the workspace member `tilelink-test`, not exported
+  tb/              the testbenches, tb_tl_<module>.sv
+  lib/             pieces of single testbenches:
+    tl_bfm.sv        simple master for tb_tl_assert
+    tl_burst_slave.sv  simple slave for tb_tl_assert, one request at a time
+    tl_atomics_order_chk.sv  order of tl_atomics' messages at the slave, for tb_tl_atomics
+    mem_model.sv     SRAM-style memory with random grants and latencies, for tb_tl_to_mem
+syn/               the workspace member `tilelink-syn`, the flow of synthesis.md
+  rtl/             the synthesis wrappers, syn_tl_<module>.sv
 ```
 
 ## Running
