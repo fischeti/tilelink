@@ -13,6 +13,7 @@ port. Where the manager port's link differs, the module derives it as `MstCfg`, 
 | `DataWidth`, `AddrWidth`, `SizeWidth`, `MstWidth`, `SlvWidth` | Shape | Field widths; they set the struct types |
 | `MaxSize` | Contract | Largest message, log2 bytes; at least a bus word |
 | `Atomics` | Contract | The master may send `ArithmeticData` and `LogicalData` |
+| `AtomicSize` | Contract | Largest atomic, log2 bytes; at most `MaxSize`, 0 without atomics |
 | `Hints` | Contract | The master may send `Intent` |
 
 The contract says what the master may send. It never changes the types, only checks and unused
@@ -27,9 +28,11 @@ localparam tl_cfg_t XbarCfg = tl_mux_cfg(Cfg, NumMasters);  // manager ports of 
 localparam tl_cfg_t UlCfg   = tl_uh_to_ul_cfg(XbarCfg);     // after a tl_uh_to_ul
 tl_ul_cfg(.data_width(4), .mst_width(2))                    // TL-UL: single beats, SizeWidth 2
 tl_uh_cfg(.data_width(8), .max_size(6), .atomics(1'b0))     // a master that sends no atomics
+tl_uh_cfg(.data_width(64), .max_size(6), .atomic_size(3))   // 64-bit atomics on a 512-bit bus
 ```
 
-`SizeWidth` is the smallest that holds `MaxSize`, unless `size_width` is given.
+`SizeWidth` is the smallest that holds `MaxSize`, unless `size_width` is given. `AtomicSize` is
+`MaxSize` unless `atomic_size` is given.
 
 A slave or bridge whose config is not derived from the link's checks the connection with
 `` `TL_ASSERT_FITS(name, LinkCfg, PortCfg) `` from `tilelink/assertions.svh`. It stops elaboration
@@ -61,7 +64,7 @@ Verification status lives in [verification.md](verification.md).
 | `tl_fifo` | FIFO of `ADepth` beats on A and `DDepth` on D; 0 is wires |
 | `tl_cdc` | Clock-domain crossing, one gray-code FIFO of `Depth` beats per channel |
 | `tl_fragmenter` | Splits Get, Put and Intent above `MaxSize` into aligned fragments, one in flight, and merges the responses; denies atomics above `MaxSize`. A round trip per fragment: for TL-UL or small-burst slaves, not bandwidth |
-| `tl_atomics` | For a slave without atomics (`tl_atomics_cfg(Cfg)`): turns single-beat atomics into Get, ALU and Put, and denies larger ones. Get, Put and Intent pass through, bursts included. An atomic waits for earlier Puts, then holds only Puts that overlap it; one atomic at a time |
+| `tl_atomics` | For a slave without atomics (`tl_atomics_cfg(Cfg)`): turns single-beat atomics into Get, ALU and Put, and denies larger ones. The ALU is `AtomicSize` wide, at most a bus word. Get, Put and Intent pass through, bursts included. An atomic waits for earlier Puts, then holds only Puts that overlap it; one atomic at a time |
 | `tl_hint_term` | For a slave without hints (`tl_hint_term_cfg(Cfg)`): answers each Intent with a HintAck between the slave's D messages; one held at a time |
 | `tl_uh_to_ul` | TL-UH to TL-UL: `tl_hint_term`, `tl_fragmenter` to one beat, then `tl_atomics`. Manager port config `tl_uh_to_ul_cfg(Cfg)`. A stage with nothing to do is wires |
 | `tl_downsizer` | To a narrower data bus, at full rate: splits wide A beats into narrow ones and gathers narrow D beats. Messages stay the same; one larger than the narrow bus becomes a burst, so the manager port (`tl_downsizer_cfg(Cfg, MstDataWidth)`) has bursts. Add `tl_uh_to_ul` for a TL-UL slave |

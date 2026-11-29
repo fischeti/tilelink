@@ -46,27 +46,31 @@ numbers by up to about 20%, so only larger differences say something about the R
 | mux.NumPorts=2 | 30.4 | 0.52 | 7 | 348 | 257 | 282 | 191 |
 | mux.NumPorts=4 | 73.2 | 1.25 | 10 | 481 | 387 | 416 | 307 |
 | mux.NumPorts=8 | 161.4 | 2.77 | 13 | 512 | 397 | 464 | 352 |
-| xbar.NumSlvPorts=2.NumMstPorts=2 | 140.1 | 2.40 | 78 | 511 | 413 | 397 | 359 |
-| xbar.NumSlvPorts=4.NumMstPorts=4 | 582.0 | 9.98 | 204 | 604 | 580 | 521 | 514 |
-| xbar.NumSlvPorts=8.NumMstPorts=8 | 2295.6 | 39.36 | 544 | 719 | 705 | 633 | 619 |
+| xbar.NumSlvPorts=2.NumMstPorts=2 | 139.1 | 2.38 | 78 | 477 | 424 | 384 | 361 |
+| xbar.NumSlvPorts=4.NumMstPorts=4 | 576.4 | 9.88 | 204 | 591 | 564 | 496 | 508 |
+| xbar.NumSlvPorts=8.NumMstPorts=8 | 2269.9 | 38.92 | 544 | 745 | 751 | 656 | 656 |
 | source_remap.NumIds=2 | 15.0 | 0.26 | 17 | 274 | 216 | 176 | 126 |
 | source_remap.NumIds=4 | 22.7 | 0.39 | 28 | 310 | 228 | 205 | 193 |
 | source_remap.NumIds=8 | 38.7 | 0.66 | 49 | 331 | 238 | 234 | 204 |
 | source_remap.NumIds=16 | 71.0 | 1.22 | 90 | 365 | 245 | 264 | 260 |
 | fragmenter.MstMaxSize=3 | 84.3 | 1.45 | 63 | 725 | 562 | 735 | 578 |
-| atomics | 306.4 | 5.25 | 204 | 735 | 674 | 1010 | 486 |
+| atomics | 311.9 | 5.35 | 204 | 738 | 683 | 985 | 509 |
+| atomics.DataWidth=64.MaxSize=6.AtomicSize=6 | 1999.4 | 34.28 | 1148 | 696 | 643 | 1186 | 489 |
+| atomics.DataWidth=64.MaxSize=6.AtomicSize=3 | 591.4 | 10.14 | 252 | 672 | 615 | 834 | 443 |
 | hint_term | 16.7 | 0.29 | 11 | 288 | 190 | 250 | 87 |
-| uh_to_ul | 400.9 | 6.87 | 270 | 1264 | 1139 | 1087 | 891 |
-| to_mem | 593.9 | 10.18 | 592 | 1034 | 621 | 657 | 424 |
+| uh_to_ul | 398.4 | 6.83 | 270 | 1281 | 1152 | 1122 | 920 |
+| to_mem | 594.0 | 10.19 | 592 | 1047 | 674 | 683 | 495 |
 | to_mem.MaxSize=3.Atomics=0.Hints=0 | 270.4 | 4.64 | 380 | 392 | 275 | 249 | 76 |
 | downsizer.MstDataWidth=4 | 144.6 | 2.48 | 185 | 229 | 209 | 226 | 178 |
 | upsizer.MstDataWidth=16 | 261.9 | 4.49 | 307 | 278 | 259 | 345 | 332 |
 | width_conv.MstDataWidth=4 | 144.6 | 2.48 | 185 | 229 | 209 | 226 | 178 |
-| chain | 1240.6 | 21.27 | 867 | 1459 | 1447 | 1322 | 1310 |
+| chain | 1241.0 | 21.28 | 867 | 1557 | 1462 | 1362 | 1354 |
 
 - The longest paths are in `tl_atomics`: from the held atomic (`req_q`) through the 64-bit add or
   compare to `mst_req_o.a.data`, with no flop after it. ABC maps that add as a long carry chain.
   `tl_uh_to_ul` and `tl_to_mem` on a link with atomics hold one.
+- `tl_atomics` grows with the largest atomic, not the bus: on a 64-byte bus, atomics of at most 8
+  bytes (`AtomicSize = 3`) take 30% of the area and a fifth of the flops of whole-word atomics.
 - In `tl_demux`, `tl_mux` and `tl_xbar`, the worst paths run from a `tl_burst_lock` counter through
   the arbiter to the next count.
 - In the chain, A's ready goes back from `tl_to_mem` through `tl_fragmenter` and the xbar without

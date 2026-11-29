@@ -5,7 +5,9 @@
 // module is wires.
 //
 // Atomics must fit one beat. A larger one never reaches the slave: its beats are taken and
-// answered here with a denied, corrupt AccessAckData.
+// answered here with a denied, corrupt AccessAckData. The ALU is as wide as the largest atomic,
+// `Cfg.AtomicSize`, at most a bus word: it takes the operand's slice of the word, and its result
+// and the old value go out in every slice.
 //
 // An atomic is taken at once. Its Get waits until every earlier Put is answered, so a slave that
 // reorders requests cannot apply one between the Get and the Put; later Puts wait with it. From the
@@ -48,6 +50,10 @@ module tl_atomics #(
   localparam type         chan_a_t = `TL_CHAN_A_T(Cfg);
   localparam int unsigned ByteW    = Cfg.DataWidth;
   localparam int unsigned NumSrc   = 2 ** Cfg.MstWidth;
+  localparam int unsigned LgBus    = $clog2(ByteW);
+  localparam int unsigned AluBytes = 1 << ((Cfg.AtomicSize < LgBus) ? Cfg.AtomicSize : LgBus);
+  localparam int unsigned NumSlots = ByteW / AluBytes;
+  typedef logic [8*AluBytes-1:0] alu_t;
   typedef logic [$clog2(NumSrc+1)-1:0] count_t;
   typedef logic [tl_beat_cnt_width(Cfg)-1:0] cnt_t;
 
@@ -57,24 +63,35 @@ module tl_atomics #(
     return ((a.address ^ b.address) >> s) == '0;
   endfunction
 
-  /// The atomic's result. The operand sits in the byte lanes of its mask, which an atomic must give
-  /// in full; the arithmetic works on it there. An add's carry out of the operand lands in a lane
-  /// the Put's mask leaves out, and a signed compare is an unsigned one with the operand's sign bit
-  /// flipped.
-  function automatic data_t compute(input chan_a_t a, input data_t old);
-    data_t lanes, top, x, y, flip;
-    logic  lt;
-    for (int unsigned b = 0; b < ByteW; b++) lanes[8*b +: 8] = {8{a.mask[b]}};
+  /// The ALU slice that holds an atomic at `address`.
+  function automatic int unsigned slot(input addr_t address);
+    return (int'(address) % ByteW) / AluBytes;
+  endfunction
+
+  /// The ALU slice of `data` for an atomic at `address`.
+  function automatic alu_t pick(input data_t data, input addr_t address);
+    return data[8*AluBytes*slot(address) +: 8*AluBytes];
+  endfunction
+
+  /// The atomic's result, from its operand `opnd` and the `old` value, both slices of the word. The
+  /// operand sits in the byte lanes of its mask, which an atomic must give in full; the arithmetic
+  /// works on it there. An add's carry out of the operand lands in a lane the Put's mask leaves out,
+  /// and a signed compare is an unsigned one with the operand's sign bit flipped.
+  function automatic alu_t compute(input chan_a_t a, input alu_t opnd, input alu_t old);
+    logic [AluBytes-1:0] mask = a.mask[AluBytes*slot(a.address) +: AluBytes];
+    alu_t lanes, top, x, y, flip;
+    logic lt;
+    for (int unsigned b = 0; b < AluBytes; b++) lanes[8*b +: 8] = {8{mask[b]}};
     if (a.opcode == LogicalData) begin
       unique case (logic_param_e'(a.param))
-        LogicXor: return a.data ^ old;
-        LogicOr: return a.data | old;
-        LogicAnd: return a.data & old;
-        default: return a.data; // swap
+        LogicXor: return opnd ^ old;
+        LogicOr: return opnd | old;
+        LogicAnd: return opnd & old;
+        default: return opnd; // swap
       endcase
     end
     top  = lanes & ~(lanes >> 1);
-    x    = a.data & lanes;
+    x    = opnd & lanes;
     y    = old & lanes;
     flip = ((a.param == ArithMin) || (a.param == ArithMax)) ? top : '0;
     lt   = (x ^ flip) < (y ^ flip);
@@ -100,9 +117,10 @@ module tl_atomics #(
     } state_e;
 
     state_e  state_d, state_q;
-    chan_a_t req_d, req_q;         // the atomic being handled
+    chan_a_t req_d, req_q;         // the atomic being handled, without its data
+    alu_t    opnd_d, opnd_q;       // the atomic's operand
     logic    sent_d, sent_q;       // Read, Write: the request is sent
-    data_t   old_d, old_q;         // the Get's data
+    alu_t    old_d, old_q;         // the Get's data
     logic    denied_d, denied_q;   // a request was denied, or the atomic is too large
     logic    corrupt_d, corrupt_q; // the Get's data is corrupt
     cnt_t    beat_d, beat_q;       // Discard: A beats taken. Respond: D beats sent.
@@ -190,7 +208,7 @@ module tl_atomics #(
         mst_req_o.a.address = req_q.address;
         mst_req_o.a.mask    = req_q.mask;
         if (state_q == Write) begin
-          mst_req_o.a.data    = compute(req_q, old_q);
+          mst_req_o.a.data    = {NumSlots{compute(req_q, opnd_q, old_q)}};
           mst_req_o.a.corrupt = req_q.corrupt;
         end
         mst_req_o.a_valid = 1'b1;
@@ -206,7 +224,7 @@ module tl_atomics #(
         slv_rsp_o.d.size    = req_q.size;
         slv_rsp_o.d.source  = req_q.source;
         slv_rsp_o.d.denied  = denied_q;
-        slv_rsp_o.d.data    = old_q;
+        slv_rsp_o.d.data    = {NumSlots{old_q}};
         // A denied data response must be corrupt (§4.4).
         slv_rsp_o.d.corrupt = denied_q || corrupt_q;
         slv_rsp_o.d_valid   = 1'b1;
@@ -220,6 +238,7 @@ module tl_atomics #(
     always_comb begin
       state_d   = state_q;
       req_d     = req_q;
+      opnd_d    = opnd_q;
       sent_d    = sent_q;
       old_d     = old_q;
       denied_d  = denied_q;
@@ -228,11 +247,13 @@ module tl_atomics #(
       unique case (state_q)
         Idle: begin
           if (take) begin
-            req_d     = slv_req_i.a;
-            old_d     = '0;
-            denied_d  = 1'b0;
-            corrupt_d = 1'b0;
-            beat_d    = '0;
+            req_d      = slv_req_i.a;
+            req_d.data = '0;
+            opnd_d     = pick(slv_req_i.a.data, slv_req_i.a.address);
+            old_d      = '0;
+            denied_d   = 1'b0;
+            corrupt_d  = 1'b0;
+            beat_d     = '0;
             if (one_beat) begin
               state_d = Read;
             end else begin
@@ -249,7 +270,7 @@ module tl_atomics #(
             sent_d   = 1'b0;
             denied_d = denied_q || mst_rsp_i.d.denied;
             if (state_q == Read) begin
-              old_d     = mst_rsp_i.d.data;
+              old_d     = pick(mst_rsp_i.d.data, req_q.address);
               corrupt_d = mst_rsp_i.d.corrupt;
               state_d   = (mst_rsp_i.d.denied || mst_rsp_i.d.corrupt) ? Respond : Write;
             end else begin
@@ -288,6 +309,7 @@ module tl_atomics #(
 
     `CHL_FF(state_q, state_d, Idle)
     `CHL_FF(req_q, req_d, '0)
+    `CHL_FF(opnd_q, opnd_d, '0)
     `CHL_FF(sent_q, sent_d, 1'b0)
     `CHL_FF(old_q, old_d, '0)
     `CHL_FF(denied_q, denied_d, 1'b0)

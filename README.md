@@ -16,7 +16,7 @@ A `tl_cfg_t` describes two things about a link:
 
 - **Widths**: data, address, size, source, and sink widths.
 - **Capabilities**: what the master is allowed to send (maximum message size `MaxSize`, atomics
-  `Atomics`, and hints `Hints`). A link with no bursts, atomics, or hints is TL-UL; anything beyond
+  `Atomics` up to `AtomicSize`, and hints `Hints`). A link with no bursts, atomics, or hints is TL-UL; anything beyond
   that is TL-UH.
 
 Each module takes its subordinate (input) link config via the `Cfg` parameter. From `Cfg`, the

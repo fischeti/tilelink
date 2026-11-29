@@ -6,8 +6,8 @@ How the TileLink IP in this repo is verified.
 
 TL-UL and TL-UH: opcodes `Get`, `PutFullData`, `PutPartialData`, `ArithmeticData`, `LogicalData`,
 `Intent` on A, and `AccessAck`, `AccessAckData`, `HintAck` on D. TL-C (channels B, C, E) is out of
-scope. The checker and the random master take the largest message, atomics and hints from
-`Cfg.MaxSize`, `Cfg.Atomics` and `Cfg.Hints`.
+scope. The checker and the random master take the largest message, atomics, the largest atomic and
+hints from `Cfg.MaxSize`, `Cfg.Atomics`, `Cfg.AtomicSize` and `Cfg.Hints`.
 
 ## Principles
 
@@ -59,7 +59,7 @@ The only stability rule is that control fields stay constant during a burst (`a_
 
 A channel:
 - opcode legal, atomics and `Intent` only on a link with `Cfg.Atomics` and `Cfg.Hints`; size at
-  most `Cfg.MaxSize`
+  most `Cfg.MaxSize`, an atomic's at most `Cfg.AtomicSize`
 - address aligned to `2**size`
 - mask is exactly the active byte lanes; for `PutPartialData` a subset of them
 - `corrupt` only on opcodes that carry data
@@ -83,7 +83,8 @@ Not checked yet: `param` values.
 - `tl_driver` drives one side of a `virtual tl_if`, or watches it. Outputs change `TA` after the
   clock edge, inputs are sampled at `TT`.
 - `tl_rand_master` sends legal random requests for the link's `Cfg`, at most `MaxBurstBeats` and
-  `Cfg.MaxSize`, with random atomic and hint parameters and data on every byte lane. With
+  `Cfg.MaxSize`, atomics at most `Cfg.AtomicSize`, with random atomic and hint parameters and data
+  on every byte lane. With
   `NoAddrOverlap` and no room left in its window, it waits a cycle per try. Each takes a
   free source ID, so `MaxOutstanding`
   requests can be in flight. Responses may come in any order. With `NoAddrOverlap`, no two
@@ -178,7 +179,7 @@ builds only): a run that exceeds its `MaxCycles` fails. To let error phases run,
 | `tb_tl_fifo` | `tl_fifo` with depth 0, 1 and 4 (one point each) on a memory that holds two requests: data correct, each FIFO fills to exactly its depth, latency 1 per channel (0 for wires) |
 | `tb_tl_cdc` | `tl_cdc` with the manager clock at 3.1, 10.3 and 27 ns against 10 ns (one point each): data correct, checkers silent in both domains, no beat lost |
 | `tb_tl_fragmenter` | `tl_fragmenter` splitting 32-byte bursts to 4 and 8 bytes, and as wires (one point each). On an out-of-order memory: data correct, every message the right number of fragments. On a slave that denies 20% of responses, with every opcode, so large atomics are denied while the master stalls D: a response is denied or corrupt exactly if a fragment was. On `tl_comb_slave`: same-cycle responses and early Put acks. A 32-byte Get, Put and Intent each take `2**(5 - MaxSize)` fragments and one response; a 32-byte atomic gets 8 denied, corrupt beats and never reaches the slave |
-| `tb_tl_atomics` | `tl_atomics` on 4- and 8-byte buses, with and without bursts (one point each), in front of an out-of-order memory: bursts pass through, atomics larger than a beat come back denied; random traffic with every opcode and parameter, every atomic's old value and effect checked by the scoreboard, no atomic at the memory (its checkers take `tl_atomics_cfg(Cfg)`), and Intents reach it. At the memory (`tl_atomics_order_chk`), no Put in flight when an atomic's Get is sent and no overlapping Put before its Put is answered, while other traffic passes. A third adapter with overlapping addresses and no scoreboard: the same order check, and overlapping Puts must wait. Breaking the overlap compare or the Put drain fails every point. Behind a second adapter, `tl_err_slv`: everything denied, and no Put after a denied Get. Directed: signed and unsigned MIN/MAX, and an add that must not carry across byte lanes |
+| `tb_tl_atomics` | `tl_atomics` on 4- and 8-byte buses, with and without bursts, with atomics up to a bus word or up to half of one, so the ALU takes one of two slices (one point each), in front of an out-of-order memory: bursts pass through, atomics larger than a beat come back denied; random traffic with every opcode and parameter, every atomic's old value and effect checked by the scoreboard, no atomic at the memory (its checkers take `tl_atomics_cfg(Cfg)`), and Intents reach it. At the memory (`tl_atomics_order_chk`), no Put in flight when an atomic's Get is sent and no overlapping Put before its Put is answered, while other traffic passes. A third adapter with overlapping addresses and no scoreboard: the same order check, and overlapping Puts must wait. Breaking the overlap compare or the Put drain fails every point. Behind a second adapter, `tl_err_slv`: everything denied, and no Put after a denied Get. Directed: signed and unsigned MIN/MAX, and an add that must not carry across byte lanes |
 | `tb_tl_to_mem` | `tl_to_mem` on `mem_model`, on TL-UH (bursts up to exactly `MaxSize`) and TL-UL: data correct for all opcodes of the level, atomics done on the memory and those larger than a bus word denied, credit and descriptor limits reached, one beat per cycle with an ideal memory |
 | `tb_tl_uh_to_ul` | `tl_uh_to_ul` on 4- and 8-byte buses with 32-byte bursts (one point each). On an out-of-order TL-UL memory with a scoreboard: every TL-UH opcode correct, large atomics denied, every Intent answered with a HintAck, and the TL-UL checker silent, so no burst, atomic or Intent reaches the memory. On `tl_comb_slave`: checkers silent. Directed: a 32-byte Put and Get take 8 or 4 single beats at the memory, a 32-byte Intent none, an atomic a Get and a Put. The manager port fits a TL-UL port (`TL_ASSERT_FITS`), and a second converter on the TL-UL link is wires |
 | `tb_tl_downsizer` | `tl_downsizer` from 16 bytes to 8 and 4, on TL-UH with bursts up to 64 bytes and on TL-UL (one point each). Through `tl_atomics` into an out-of-order memory with a scoreboard: data, byte lanes and atomics' old values correct, atomics larger than the narrow bus denied. On a slave that denies 20% of responses and marks 10% of other data beats corrupt: a wide D beat is corrupt exactly if one of its narrow beats is. On it and on `tl_comb_slave`: checkers silent. On every path each message is the same on both sides, and every beat is split or gathered into the right number. Directed: the largest Put and Get move one narrow beat per cycle |
@@ -205,8 +206,8 @@ waiting for the previous fragment or for earlier requests, a missing address off
 the response size, not merging acks, dropping an earlier fragment's denial, a Get's `denied`
 changing mid-burst, treating D as the split message's before its first fragment may go, or
 forwarding or not marking corrupt an oversized atomic each fails. `tb_tl_atomics`: a wrong ALU
-operation, an unsigned compare for MIN, operands not aligned to the top of the word, returning the
-new value, skipping the Put, writing after a denied Get, a denied response without `corrupt`,
+operation, an unsigned compare for MIN, no sign-bit flip, the ALU always on the first slice of the
+word (only the narrow points), returning the new value, skipping the Put, writing after a denied Get, a denied response without `corrupt`,
 forwarding Intent, not waiting for earlier requests before an atomic, sending an oversized atomic
 to the slave, not taking all its beats, or counting requests in flight by beat each fails.
 `tb_tl_downsizer`: not copying a narrow D beat into every slice, a missing address offset or beat
@@ -226,9 +227,9 @@ the same. Beat counters one bit
 narrower than `MaxSize` needs fail `tb_tl_err_slv` and `tb_tl_to_mem`, and treating TL-UH links as
 single-beat fails every module with burst logic. A random master that ignores `MaxSize` fails the
 TL-UL points through the checkers, and a checker that bounds the size by `SizeWidth` instead fails
-`tb_tl_assert`. A checker that ignores `Cfg.Atomics` fails `tb_tl_assert`, and a `tl_hint_term`
-whose wires drop the response fails `tb_tl_uh_to_ul`. Dropping the single-beat tie-offs changes no behaviour, only area; no synthesis
-tool is installed to check it.
+`tb_tl_assert`. A checker that ignores `Cfg.Atomics` or `Cfg.AtomicSize` fails `tb_tl_assert`, and a `tl_hint_term`
+whose wires drop the response fails `tb_tl_uh_to_ul`. Dropping the single-beat tie-offs changes no behaviour, only area, which `just syn`
+measures.
 
 ## Open items
 

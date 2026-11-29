@@ -40,6 +40,12 @@ MstMaxSize = 3
 
 [[atomics]]
 
+# A 64-byte bus whose atomics take the whole word, or at most 8 bytes.
+[[atomics]]
+DataWidth = 64
+MaxSize = 6
+AtomicSize = [6, 3]
+
 [[hint_term]]
 
 [[uh_to_ul]]

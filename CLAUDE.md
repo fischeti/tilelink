@@ -19,7 +19,7 @@ verification before changing either.
 - `Cfg` is the link on a module's subordinate port. Anything else is its own parameter.
 - A module whose manager link differs has a `localparam MstCfg`, and `tl_pkg` has a matching
   `tl_<module>_cfg(cfg, ...)` for the parent. Both must give the same value.
-- The contract fields (`MaxSize`, `Atomics`, `Hints`) never change types or behaviour. Use them
+- The contract fields (`MaxSize`, `Atomics`, `AtomicSize`, `Hints`) never change types or behaviour. Use them
   only for static assertions and to leave logic out.
 - A module with nothing to do on its link is wires (`gen_wires`), not an elaboration error.
 - Don't store what follows from other fields. Add a function, like `tl_level` or `tl_has_bursts`.

@@ -1,5 +1,6 @@
 // TileLink protocol checker for TL-UL and TL-UH. `Cfg` says what the link's master may send: the
-// largest message, atomics, hints. Struct-ported, so it can be bound onto a DUT.
+// largest message, atomics and the largest atomic, hints. Struct-ported, so it can be bound onto a
+// DUT.
 //
 // Unlike AXI, a sender may drop `valid` or change a beat before it is accepted (spec §4.1). The only
 // stability rule is that control fields stay constant during a burst.
@@ -67,6 +68,8 @@ module tl_assert #(
        "illegal A opcode, or an atomic or hint on a link without them")
   `TLA(a_size_max, a_valid |-> (int'(tl_req_i.a.size) <= Cfg.MaxSize),
        "A size exceeds the link's MaxSize")
+  `TLA(a_atomic_size, (a_valid && a_opcode_is_atomic(tl_req_i.a.opcode)) |->
+       (int'(tl_req_i.a.size) <= Cfg.AtomicSize), "atomic size exceeds the link's AtomicSize")
   `TLA(a_addr_aligned, a_valid |-> ((tl_req_i.a.address & ((1 << tl_req_i.a.size) - 1)) == 0),
        "A address is not aligned to a_size")
   `TLA(

@@ -2,9 +2,11 @@
 //   * Legal traffic, including dropping valid and changing an unaccepted beat: no violation.
 //   * Misaligned Get, size above `MaxSize`, control change mid-burst, source reuse, response without
 //     request: each must be flagged.
-//   * An atomic and an Intent are legal on the link, and flagged on the same link without them.
-//   * The config constructors fill in `SizeWidth`, `MaxSize`, `Atomics` and `Hints`; `tl_cfg_valid`
-//     rejects bad configs; `tl_cfg_fits` takes a link that sends no more than the port takes.
+//   * An atomic and an Intent are legal on the link, and flagged on the same link without them. A
+//     4-byte atomic is flagged on a link whose atomics are at most 2 bytes, a 2-byte one is not.
+//   * The config constructors fill in `SizeWidth`, `MaxSize`, `Atomics`, `AtomicSize` and `Hints`;
+//     `tl_cfg_valid` rejects bad configs; `tl_cfg_fits` takes a link that sends no more than the
+//     port takes.
 // The bus is reset between phases.
 `include "tilelink/typedef.svh"
 
@@ -66,6 +68,17 @@ module tb_tl_assert;
     .Cfg  (tl_hint_term_cfg(tl_atomics_cfg(Cfg))),
     .Fatal(1'b0)
   ) i_tl_assert_plain (
+    .clk_i   (clk),
+    .rst_ni  (rst_n),
+    .tl_req_i(req),
+    .tl_rsp_i(rsp)
+  );
+
+  // The same bus, checked as a link whose atomics are at most 2 bytes.
+  tl_assert #(
+    .Cfg  (tl_uh_cfg(.data_width(4), .mst_width(2), .max_size(4), .atomic_size(1))),
+    .Fatal(1'b0)
+  ) i_tl_assert_small (
     .clk_i   (clk),
     .rst_ni  (rst_n),
     .tl_req_i(req),
@@ -137,7 +150,7 @@ module tb_tl_assert;
   endtask
 
   initial begin
-    automatic int unsigned n_plain;
+    automatic int unsigned n_plain, n_small;
     phase_reset();
 
     // ---- legal: drop valid and change a beat while stalled, then normal traffic ----
@@ -184,9 +197,18 @@ module tb_tl_assert;
     req_direct.a.opcode = ArithmeticData;
     req_direct.a_valid  = 1'b1;
     n_plain             = i_tl_assert_plain.n_violations;
+    n_small             = i_tl_assert_small.n_violations;
     @(negedge clk);
     assert (!fired() && (i_tl_assert_plain.n_violations > n_plain))
       else $error("atomic -> legal with Atomics, a_opcode_legal_c fires without");
+    assert (i_tl_assert_small.n_violations > n_small)
+      else $error("4-byte atomic on a link with 2-byte atomics -> a_atomic_size fires");
+    req_direct.a        = mk_get(32'h0000_0202, 3'd1, 2'd1);
+    req_direct.a.opcode = ArithmeticData;
+    n_small             = i_tl_assert_small.n_violations;
+    @(negedge clk);
+    assert (!fired() && (i_tl_assert_small.n_violations == n_small))
+      else $error("2-byte atomic -> legal with 2-byte atomics");
     req_direct.a.opcode = Intent;
     n_plain             = i_tl_assert_plain.n_violations;
     @(negedge clk);
@@ -259,9 +281,14 @@ module tb_tl_assert;
       automatic tl_cfg_t ul4 = tl_ul_cfg(.data_width(4), .size_width(3));
       automatic tl_cfg_t uh_plain = tl_uh_cfg(.data_width(4), .max_size(7), .atomics(1'b0));
       automatic tl_cfg_t uh_src = tl_uh_cfg(.data_width(4), .max_size(7), .mst_width(2));
+      // A `uh` port whose atomics are at most 4 bytes, and a config with larger atomics than
+      // messages.
+      automatic tl_cfg_t uh_amo4 = tl_uh_cfg(.data_width(4), .max_size(7), .atomic_size(2));
+      automatic tl_cfg_t bad_amo = uh;
       bad_small.MaxSize   = 1;
       bad_max.MaxSize     = 8;
       bad_width.DataWidth = 6;
+      bad_amo.AtomicSize  = 8;
       assert ((ul8.SizeWidth == 2) &&
               (ul8.MaxSize == 3) &&
               (ul1.SizeWidth == 1) &&
@@ -280,6 +307,14 @@ module tb_tl_assert;
               !uh_plain.Atomics &&
               uh_plain.Hints)
         else $error("config constructors: TL-UL has no atomics and hints, TL-UH has both");
+      assert ((ul8.AtomicSize == 0) &&
+              (uh.AtomicSize == 7) &&
+              (uh_plain.AtomicSize == 0) &&
+              (uh_amo4.AtomicSize == 2) &&
+              (tl_fragmenter_cfg(uh, 2).AtomicSize == 2) &&
+              (tl_fragmenter_cfg(uh_amo4, 5).AtomicSize == 2) &&
+              (tl_atomics_cfg(uh).AtomicSize == 0))
+        else $error("AtomicSize: MaxSize by default, 0 without atomics, capped by a fragmenter");
       assert ((tl_level(ul8) == UL) &&
               (tl_level(uh) == UH) &&
               (tl_level(uh_plain) == UH) &&
@@ -291,12 +326,16 @@ module tb_tl_assert;
               tl_cfg_valid(Cfg) &&
               !tl_cfg_valid(bad_small) &&
               !tl_cfg_valid(bad_max) &&
-              !tl_cfg_valid(bad_width))
-        else $error("tl_cfg_valid: MaxSize below a bus word or beyond SizeWidth, odd DataWidth");
+              !tl_cfg_valid(bad_width) &&
+              !tl_cfg_valid(bad_amo))
+        else $error(
+            "tl_cfg_valid: MaxSize below a bus word or beyond SizeWidth, odd DataWidth, atomics above MaxSize"
+        );
       assert (tl_cfg_fits(uh, uh) &&
               tl_cfg_fits(ul4, uh) &&
               tl_cfg_fits(uh_plain, uh) &&
               tl_cfg_fits(tl_atomics_cfg(uh), uh_plain) &&
+              tl_cfg_fits(uh_amo4, uh) &&
               tl_cfg_fits(tl_uh_to_ul_cfg(uh), ul4))
         else $error("tl_cfg_fits: a link that sends no more than the port takes fits");
       assert (!tl_cfg_fits(uh, ul4) &&
@@ -304,6 +343,7 @@ module tb_tl_assert;
               !tl_cfg_fits(tl_hint_term_cfg(uh), uh_plain) &&
               !tl_cfg_fits(tl_fragmenter_cfg(uh, 2), ul4) &&
               !tl_cfg_fits(uh, uh_src) &&
+              !tl_cfg_fits(uh, uh_amo4) &&
               !tl_cfg_fits(tl_uh_to_ul_cfg(uh), tl_ul_cfg(.data_width(4))))
         else $error("tl_cfg_fits: bursts, atomics, hints or other widths do not fit");
     end

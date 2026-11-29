@@ -1,5 +1,6 @@
-// Test for `tl_atomics`, once per swept `DataWidth` (bytes) and with or without bursts, in front of
-// an out-of-order `tl_sim_mem` that has no atomics.
+// Test for `tl_atomics`, once per swept `DataWidth` (bytes), with or without bursts, and with atomics
+// up to a bus word or up to half of one (a narrow ALU), in front of an out-of-order `tl_sim_mem` that
+// has no atomics.
 //   * A random master sends every TL-UH opcode, 4 in flight, with random parameters and data: the
 //     scoreboard checks every atomic's old value and the memory after it, Get and Put bursts pass
 //     through, an atomic larger than a beat comes back denied, and only Get, Put and Intent
@@ -26,9 +27,13 @@ module tb_tl_atomics;
   // 1: bursts of up to 32 bytes. 0: one beat per message.
   (* astli_sweep = "0, 1" *)
   parameter bit Bursts = 1'b0;
+  // 1: atomics up to half a bus word, so the ALU takes one of two slices. 0: any size.
+  (* astli_sweep = "0, 1" *)
+  parameter bit Narrow = 1'b0;
 
   localparam tl_cfg_t Cfg    = tl_uh_cfg(.data_width(DataWidth), .size_width(3), .mst_width(2),
-                                         .max_size(Bursts ? 5 : $clog2(DataWidth)));
+                                         .max_size(Bursts ? 5 : $clog2(DataWidth)),
+                                         .atomic_size(Narrow ? $clog2(DataWidth) - 1 : -1));
   // The manager port: the same link without atomics.
   localparam tl_cfg_t MstCfg = tl_atomics_cfg(Cfg);
   `TL_TYPEDEF_ALL(tl, Cfg)
@@ -344,12 +349,12 @@ module tb_tl_atomics;
 
     // ---- directed: each line is checked by the scoreboard ----
     mst.max_d_stall = 0;
-    // MAX of 0x8000_0000 and 1: signed picks 1, unsigned 0x8000_0000.
-    send(PutFullData, 0, 2, 'h100, 64'h8000_0000);
-    send(ArithmeticData, ArithMax, 2, 'h100, 64'h1);
+    // MAX of 0x8000 and 1 (16 bits, lower half): signed picks 1, unsigned 0x8000.
+    send(PutFullData, 0, 2, 'h100, 64'h0000_8000);
+    send(ArithmeticData, ArithMax, 1, 'h100, 64'h1);
     send(Get, 0, 2, 'h100, 0);
-    send(PutFullData, 0, 2, 'h100, 64'h8000_0000);
-    send(ArithmeticData, ArithMaxU, 2, 'h100, 64'h1);
+    send(PutFullData, 0, 2, 'h100, 64'h0000_8000);
+    send(ArithmeticData, ArithMaxU, 1, 'h100, 64'h1);
     send(Get, 0, 2, 'h100, 0);
     // MIN of 5 and -5 (16 bits, upper half): signed picks -5, unsigned 5.
     send(PutFullData, 0, 2, 'h104, 64'h0005_0000);
@@ -362,7 +367,7 @@ module tb_tl_atomics;
     send(PutFullData, 0, 2, 'h108, 64'h0011_ff22);
     send(ArithmeticData, ArithAdd, 0, 'h109, 64'h1);
     send(Get, 0, 2, 'h108, 0);
-    send(LogicalData, LogicSwap, 2, 'h108, 64'hcafe_f00d);
+    send(LogicalData, LogicSwap, 1, 'h108, 64'hf00d);
     send(Get, 0, 2, 'h108, 0);
     repeat (5) @(posedge clk);
 
@@ -383,7 +388,9 @@ module tb_tl_atomics;
                   e_bad_deny, e_dn_puts, e_up_puts);
     assert (n_dn_local == 0) else $error("%0d atomics reached a slave", n_dn_local);
     assert (n_dn_intent > 0) else $error("no Intent reached the memory");
-    assert (!Bursts || (n_up_denied > 0)) else $error("no atomic larger than a beat was denied");
+    // With a narrow ALU, no atomic is larger than a beat.
+    assert (!Bursts || Narrow || (n_up_denied > 0))
+      else $error("no atomic larger than a beat was denied");
     assert ((i_order.n_bad == 0) && (i_order_ov.n_bad == 0))
       else $error("order at the memory: %0d violations, %0d with overlaps", i_order.n_bad,
                   i_order_ov.n_bad);

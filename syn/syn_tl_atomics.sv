@@ -1,14 +1,16 @@
 `include "tilelink/typedef.svh"
 
 module syn_tl_atomics #(
-  parameter  int unsigned DataWidth = 8,
-  parameter  int unsigned MaxSize   = 6,
-  parameter  bit          Atomics   = 1'b1,
-  parameter  bit          Hints     = 1'b1,
-  parameter  int unsigned MstWidth  = 4,
+  parameter  int unsigned DataWidth  = 8,
+  parameter  int unsigned MaxSize    = 6,
+  parameter  bit          Atomics    = 1'b1,
+  parameter  bit          Hints      = 1'b1,
+  parameter  int unsigned MstWidth   = 4,
+  // The largest atomic, log2 bytes; -1 is `MaxSize`.
+  parameter  int          AtomicSize = -1,
   localparam tl_pkg::tl_cfg_t Cfg       = tl_pkg::tl_uh_cfg(
       .data_width(DataWidth), .max_size(MaxSize), .mst_width(MstWidth), .atomics(Atomics),
-      .hints(Hints)
+      .hints(Hints), .atomic_size(AtomicSize)
   ),
   localparam tl_pkg::tl_cfg_t MstCfg    = tl_pkg::tl_atomics_cfg(Cfg),
   localparam type             slv_req_t = `TL_REQ_T(Cfg),

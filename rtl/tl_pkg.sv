@@ -28,6 +28,8 @@ package tl_pkg;
     int unsigned MaxSize;
     /// Contract. The master may send `ArithmeticData` and `LogicalData`.
     bit          Atomics;
+    /// Contract. Largest atomic, log2 of its bytes. At most `MaxSize`; 0 on a link without atomics.
+    int unsigned AtomicSize;
     /// Contract. The master may send `Intent`.
     bit          Hints;
   } tl_cfg_t;
@@ -134,47 +136,53 @@ package tl_pkg;
     input int unsigned size_width = 0
   );
     tl_cfg_t c;
-    c.DataWidth = data_width;
-    c.AddrWidth = addr_width;
-    c.MaxSize   = $clog2(data_width);
-    c.SizeWidth = (size_width != 0) ? size_width : tl_size_width(c.MaxSize);
-    c.MstWidth  = mst_width;
-    c.SlvWidth  = slv_width;
-    c.Atomics   = 1'b0;
-    c.Hints     = 1'b0;
+    c.DataWidth  = data_width;
+    c.AddrWidth  = addr_width;
+    c.MaxSize    = $clog2(data_width);
+    c.SizeWidth  = (size_width != 0) ? size_width : tl_size_width(c.MaxSize);
+    c.MstWidth   = mst_width;
+    c.SlvWidth   = slv_width;
+    c.Atomics    = 1'b0;
+    c.AtomicSize = 0;
+    c.Hints      = 1'b0;
     return c;
   endfunction
 
   /// TL-UH config: messages up to `max_size` (log2 bytes), atomics and hints. `size_width` 0 is
   /// the smallest that fits. Clear `atomics` or `hints` for a master that never sends them.
+  /// `atomic_size` is the largest atomic, log2 bytes; -1 is `max_size`.
   function automatic tl_cfg_t tl_uh_cfg(
     input int unsigned data_width,
     input int unsigned max_size,
-    input int unsigned addr_width = 32,
-    input int unsigned mst_width  = 1,
-    input int unsigned slv_width  = 1,
-    input int unsigned size_width = 0,
-    input bit          atomics    = 1'b1,
-    input bit          hints      = 1'b1
+    input int unsigned addr_width  = 32,
+    input int unsigned mst_width   = 1,
+    input int unsigned slv_width   = 1,
+    input int unsigned size_width  = 0,
+    input bit          atomics     = 1'b1,
+    input bit          hints       = 1'b1,
+    input int          atomic_size = -1
   );
     tl_cfg_t c;
-    c.DataWidth = data_width;
-    c.AddrWidth = addr_width;
-    c.MaxSize   = max_size;
-    c.SizeWidth = (size_width != 0) ? size_width : tl_size_width(max_size);
-    c.MstWidth  = mst_width;
-    c.SlvWidth  = slv_width;
-    c.Atomics   = atomics;
-    c.Hints     = hints;
+    c.DataWidth  = data_width;
+    c.AddrWidth  = addr_width;
+    c.MaxSize    = max_size;
+    c.SizeWidth  = (size_width != 0) ? size_width : tl_size_width(max_size);
+    c.MstWidth   = mst_width;
+    c.SlvWidth   = slv_width;
+    c.Atomics    = atomics;
+    c.AtomicSize = !atomics ? 0 : (atomic_size < 0) ? max_size : atomic_size;
+    c.Hints      = hints;
     return c;
   endfunction
 
-  /// True if `cfg` is consistent: a power-of-two data width, and `MaxSize` at least a bus word and
-  /// encodable in `SizeWidth`.
+  /// True if `cfg` is consistent: a power-of-two data width, `MaxSize` at least a bus word and
+  /// encodable in `SizeWidth`, and no atomic larger than `MaxSize`.
   function automatic bit tl_cfg_valid(input tl_cfg_t cfg);
     int unsigned lg_bus = $clog2(cfg.DataWidth);
     if ((cfg.DataWidth == 0) || ((1 << lg_bus) != cfg.DataWidth)) return 0;
-    return (cfg.MaxSize >= lg_bus) && (cfg.MaxSize <= 2 ** cfg.SizeWidth - 1);
+    return (cfg.MaxSize >= lg_bus) &&
+           (cfg.MaxSize <= 2 ** cfg.SizeWidth - 1) &&
+           (cfg.AtomicSize <= cfg.MaxSize);
   endfunction
 
   /// True if a `link` may drive a port built for `port`: the same shape, and the link's master
@@ -189,6 +197,7 @@ package tl_pkg;
     end
     return (link.MaxSize <= port.MaxSize) &&
            (link.Atomics <= port.Atomics) &&
+           (!link.Atomics || (link.AtomicSize <= port.AtomicSize)) &&
            (link.Hints <= port.Hints);
   endfunction
 
@@ -206,17 +215,19 @@ package tl_pkg;
   endfunction
 
   /// Config of the manager port of a `tl_fragmenter` that splits messages to at most `max_size`
-  /// (log2 bytes).
+  /// (log2 bytes). It denies larger atomics.
   function automatic tl_cfg_t tl_fragmenter_cfg(input tl_cfg_t cfg, input int unsigned max_size);
     tl_cfg_t c = cfg;
     c.MaxSize = max_size;
+    if (c.AtomicSize > max_size) c.AtomicSize = max_size;
     return c;
   endfunction
 
   /// Config of the manager port of a `tl_atomics`: no atomics.
   function automatic tl_cfg_t tl_atomics_cfg(input tl_cfg_t cfg);
     tl_cfg_t c = cfg;
-    c.Atomics = 1'b0;
+    c.Atomics    = 1'b0;
+    c.AtomicSize = 0;
     return c;
   endfunction
 

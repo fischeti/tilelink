@@ -332,6 +332,7 @@ package tl_test_pkg;
       max_size = $clog2(Cfg.DataWidth) + $clog2(MaxBurstBeats);
       if (max_size > Cfg.MaxSize) max_size = Cfg.MaxSize;
       size = size_t'($urandom_range(0, max_size));
+      if (a_opcode_is_atomic(op) && (size > Cfg.AtomicSize)) size = size_t'(Cfg.AtomicSize);
 
       b.opcode = op;
       // Arithmetic: MIN..ADD, logical: XOR..SWAP, Intent: prefetch read or write.
