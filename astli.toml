@@ -30,3 +30,106 @@ args = ["--timescale", "1ns/1ps"]
 
 [profile.release.verilator]
 args = ["--timescale", "1ns/1ps"]
+
+# Synthesis points for `just syn`, see docs/synthesis.md. Each builds a wrapper `syn_tl_<module>`,
+# by default on a TL-UH link of 8 bytes, 64-byte messages, atomics, hints and 4 source bits, without
+# the checks.
+
+[top.syn_tl_cut]
+params = { NumCuts = 1 }
+
+[top.syn_tl_fifo]
+params = { ADepth = 2, DDepth = 2 }
+
+[top.syn_tl_cdc]
+params = { Depth = 4 }
+
+[top.syn_tl_err_slv]
+
+[top.syn_tl_demux_2]
+top = "syn_tl_demux"
+params = { NumPorts = 2 }
+
+[top.syn_tl_demux_4]
+top = "syn_tl_demux"
+params = { NumPorts = 4 }
+
+[top.syn_tl_demux_8]
+top = "syn_tl_demux"
+params = { NumPorts = 8 }
+
+[top.syn_tl_mux_2]
+top = "syn_tl_mux"
+params = { NumPorts = 2 }
+
+[top.syn_tl_mux_4]
+top = "syn_tl_mux"
+params = { NumPorts = 4 }
+
+[top.syn_tl_mux_8]
+top = "syn_tl_mux"
+params = { NumPorts = 8 }
+
+[top.syn_tl_xbar_2x2]
+top = "syn_tl_xbar"
+params = { NumSlvPorts = 2, NumMstPorts = 2 }
+
+[top.syn_tl_xbar_4x4]
+top = "syn_tl_xbar"
+params = { NumSlvPorts = 4, NumMstPorts = 4 }
+
+[top.syn_tl_xbar_8x8]
+top = "syn_tl_xbar"
+params = { NumSlvPorts = 8, NumMstPorts = 8 }
+
+[top.syn_tl_source_remap_2]
+top = "syn_tl_source_remap"
+params = { NumIds = 2 }
+
+[top.syn_tl_source_remap_4]
+top = "syn_tl_source_remap"
+params = { NumIds = 4 }
+
+[top.syn_tl_source_remap_8]
+top = "syn_tl_source_remap"
+params = { NumIds = 8 }
+
+[top.syn_tl_source_remap_16]
+top = "syn_tl_source_remap"
+params = { NumIds = 16 }
+
+[top.syn_tl_fragmenter]
+params = { MstMaxSize = 3 }
+
+[top.syn_tl_atomics]
+
+# A 64-byte bus whose atomics take the whole word, or at most 8 bytes.
+[top.syn_tl_atomics_64b]
+top = "syn_tl_atomics"
+params = { DataWidth = 64, MaxSize = 6, AtomicSize = 6 }
+
+[top.syn_tl_atomics_64b_8b]
+top = "syn_tl_atomics"
+params = { DataWidth = 64, MaxSize = 6, AtomicSize = 3 }
+
+[top.syn_tl_hint_term]
+
+[top.syn_tl_uh_to_ul]
+
+[top.syn_tl_to_mem]
+
+# A TL-UL link.
+[top.syn_tl_to_mem_ul]
+top = "syn_tl_to_mem"
+params = { MaxSize = 3, Atomics = 0, Hints = 0 }
+
+[top.syn_tl_downsizer]
+params = { MstDataWidth = 4 }
+
+[top.syn_tl_upsizer]
+params = { MstDataWidth = 16 }
+
+[top.syn_tl_width_conv]
+params = { MstDataWidth = 4 }
+
+[top.syn_tl_chain]

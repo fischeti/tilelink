@@ -1,7 +1,8 @@
 # Copyright 2026 Tim Fischer
 # SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
 
-"""Synthesizes the points of `syn/points.toml` onto ASAP7 and prints area and timing per point.
+"""Synthesizes the `[top.syn_tl_*]` tables of `astli.toml` onto ASAP7 and prints area and timing per
+point.
 
 Usage: python3 syn/syn.py [filter] [--jobs N]. Needs `yosys` with the slang plugin and OpenSTA's
 `sta` on the path, or in `YOSYS` and `STA`, and the ASAP7 liberty files in `ASAP7_LIB`. Each
@@ -10,7 +11,6 @@ point's files land in `build/syn/<point>/`, the table in `build/syn/summary.md`.
 
 import argparse
 import concurrent.futures
-import itertools
 import json
 import os
 import re
@@ -31,23 +31,17 @@ GROUPS = ["reg2reg", "in2reg", "reg2out", "in2out"]
 
 
 def points(filt):
-    """Yields (name, module, params) for each point whose name holds `filt`."""
-    table = tomllib.loads((SYN / "points.toml").read_text())
-    for module, entries in table.items():
-        for entry in entries:
-            keys = list(entry)
-            values = [v if isinstance(v, list) else [v] for v in entry.values()]
-            for combo in itertools.product(*values):
-                params = dict(zip(keys, combo))
-                name = ".".join(
-                    [module]
-                    + [
-                        f"{k}={int(v) if isinstance(v, bool) else v}"
-                        for k, v in params.items()
-                    ]
-                )
-                if filt in name:
-                    yield name, module, params
+    """Yields (name, table, module, params) for each point whose name holds `filt`."""
+    tops = tomllib.loads((ROOT / "astli.toml").read_text())["top"]
+    for table, top in tops.items():
+        wrapper = top.get("top", table)
+        module = wrapper.removeprefix("syn_tl_")
+        if module == wrapper:
+            continue
+        params = top.get("params", {})
+        name = ".".join([module] + [f"{k}={v}" for k, v in params.items()])
+        if filt in name:
+            yield name, table, module, params
 
 
 def run(cmd, env, log):
@@ -85,11 +79,10 @@ def run(cmd, env, log):
         return p.returncode
 
 
-def filelist(module, out):
-    """The design files of the wrapper, without the simulation checks the dev build binds in."""
-    top = f"syn_tl_{module}"
+def filelist(table, out):
+    """The design files of the point, without the simulation checks the dev build binds in."""
     res = subprocess.run(
-        ["astli", "files", "--top", top],
+        ["astli", "files", "--top", table],
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -102,16 +95,14 @@ def filelist(module, out):
 
 
 def synth(point, libs, env):
-    name, module, params = point
+    name, table, module, params = point
     out = OUT / name
     out.mkdir(parents=True, exist_ok=True)
     env = dict(
         env,
         TOP=f"syn_tl_{module}",
-        FLIST=str(filelist(module, out)),
-        PARAMS=" ".join(
-            f"{k}={int(v) if isinstance(v, bool) else v}" for k, v in params.items()
-        ),
+        FLIST=str(filelist(table, out)),
+        PARAMS=" ".join(f"{k}={v}" for k, v in params.items()),
         LIBS=" ".join(libs),
         PERIOD=str(PERIOD),
         OUT=str(out),

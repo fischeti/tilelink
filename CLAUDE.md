@@ -31,7 +31,7 @@ verification before changing either.
 2. The config function in `rtl/tl_pkg.sv`, if the manager link differs.
 3. `checks/bind/tl_<name>_bind.sv`: a `tl_assert` on every port, the manager port with `MstCfg`.
 4. `test/tb_tl_<name>.sv`.
-5. `syn/syn_tl_<name>.sv` and a point in `syn/points.toml`.
+5. `syn/syn_tl_<name>.sv` and a `[top.syn_tl_<name>]` table in `astli.toml`.
 6. A row in `docs/modules.md` and in the testbench table of `docs/verification.md`. A module that
    changes a link also goes in the tables of `README.md`.
 
