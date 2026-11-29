@@ -29,7 +29,8 @@ and instantiates the module. `syn_tl_chain` is a path through several modules: `
 Each column is the period that one path group needs, in ps: flop to flop inside the module
 (reg→reg), input to flop (in→reg), flop to output (reg→out), and input to output (in→out). The
 in→out paths add up when modules are chained. `build/syn/summary.json` names the ends of each
-worst path, `build/syn/<point>/` holds the netlist and logs.
+worst path, `build/syn/<point>/` holds the netlist and logs. Other ABC scripts move a point's
+numbers by up to about 20%, so only larger differences say something about the RTL.
 
 ## Results
 
@@ -53,19 +54,19 @@ worst path, `build/syn/<point>/` holds the netlist and logs.
 | source_remap.NumIds=8 | 38.7 | 0.66 | 49 | 331 | 238 | 234 | 204 |
 | source_remap.NumIds=16 | 71.0 | 1.22 | 90 | 365 | 245 | 264 | 260 |
 | fragmenter.MstMaxSize=3 | 84.3 | 1.45 | 63 | 725 | 562 | 735 | 578 |
-| atomics | 415.6 | 7.13 | 204 | 743 | 688 | 1266 | 497 |
+| atomics | 306.4 | 5.25 | 204 | 735 | 674 | 1010 | 486 |
 | hint_term | 16.7 | 0.29 | 11 | 288 | 190 | 250 | 87 |
-| uh_to_ul | 476.0 | 8.16 | 270 | 1229 | 1099 | 1238 | 847 |
-| to_mem | 679.0 | 11.64 | 592 | 1295 | 688 | 733 | 506 |
+| uh_to_ul | 400.9 | 6.87 | 270 | 1264 | 1139 | 1087 | 891 |
+| to_mem | 593.9 | 10.18 | 592 | 1034 | 621 | 657 | 424 |
 | to_mem.MaxSize=3.Atomics=0.Hints=0 | 270.4 | 4.64 | 380 | 392 | 275 | 249 | 76 |
 | downsizer.MstDataWidth=4 | 144.6 | 2.48 | 185 | 229 | 209 | 226 | 178 |
 | upsizer.MstDataWidth=16 | 261.9 | 4.49 | 307 | 278 | 259 | 345 | 332 |
 | width_conv.MstDataWidth=4 | 144.6 | 2.48 | 185 | 229 | 209 | 226 | 178 |
-| chain | 1325.2 | 22.72 | 867 | 1543 | 1506 | 1348 | 1364 |
+| chain | 1240.6 | 21.27 | 867 | 1459 | 1447 | 1322 | 1310 |
 
-- The longest paths are in `tl_atomics`: from the held atomic (`req_q`) through the operand shifts,
-  the add or compare and the shift back to `mst_req_o.a.data`. `tl_uh_to_ul` and `tl_to_mem` on a
-  link with atomics hold one, and the chain's flop to flop path is this one.
+- The longest paths are in `tl_atomics`: from the held atomic (`req_q`) through the 64-bit add or
+  compare to `mst_req_o.a.data`, with no flop after it. ABC maps that add as a long carry chain.
+  `tl_uh_to_ul` and `tl_to_mem` on a link with atomics hold one.
 - In `tl_demux`, `tl_mux` and `tl_xbar`, the worst paths run from a `tl_burst_lock` counter through
   the arbiter to the next count.
 - In the chain, A's ready goes back from `tl_to_mem` through `tl_fragmenter` and the xbar without

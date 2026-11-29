@@ -57,16 +57,14 @@ module tl_atomics #(
     return ((a.address ^ b.address) >> s) == '0;
   endfunction
 
-  /// The atomic's result. The operand sits in the byte lanes its size and address select; for the
-  /// arithmetic, both operands are shifted to the top of the word, so the sign bit is the word's
-  /// and an add carries out of the top.
+  /// The atomic's result. The operand sits in the byte lanes of its mask, which an atomic must give
+  /// in full; the arithmetic works on it there. An add's carry out of the operand lands in a lane
+  /// the Put's mask leaves out, and a signed compare is an unsigned one with the operand's sign bit
+  /// flipped.
   function automatic data_t compute(input chan_a_t a, input data_t old);
-    int unsigned off = int'(a.address) % ByteW;
-    int unsigned n = 1 << a.size;
-    int unsigned sh = (ByteW - off - n) * 8;
-    data_t       lanes = '0;
-    data_t       x, y, r;
-    for (int unsigned b = 0; b < ByteW; b++) if ((b >= off) && (b < off + n)) lanes[8*b +: 8] = '1;
+    data_t lanes, top, x, y, flip;
+    logic  lt;
+    for (int unsigned b = 0; b < ByteW; b++) lanes[8*b +: 8] = {8{a.mask[b]}};
     if (a.opcode == LogicalData) begin
       unique case (logic_param_e'(a.param))
         LogicXor: return a.data ^ old;
@@ -75,16 +73,16 @@ module tl_atomics #(
         default: return a.data; // swap
       endcase
     end
-    x = (a.data & lanes) << sh;
-    y = (old & lanes) << sh;
+    top  = lanes & ~(lanes >> 1);
+    x    = a.data & lanes;
+    y    = old & lanes;
+    flip = ((a.param == ArithMin) || (a.param == ArithMax)) ? top : '0;
+    lt   = (x ^ flip) < (y ^ flip);
     unique case (arith_param_e'(a.param))
-      ArithMin: r = ($signed(x) < $signed(y)) ? x : y;
-      ArithMax: r = ($signed(x) > $signed(y)) ? x : y;
-      ArithMinU: r = (x < y) ? x : y;
-      ArithMaxU: r = (x > y) ? x : y;
-      default: r = x + y; // add
+      ArithMin, ArithMinU: return lt ? x : y;
+      ArithMax, ArithMaxU: return lt ? y : x;
+      default: return x + y; // add
     endcase
-    return r >> sh;
   endfunction
 
   if (!Cfg.Atomics) begin : gen_wires
