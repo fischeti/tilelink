@@ -206,6 +206,13 @@ package tl_pkg;
     return c;
   endfunction
 
+  /// Config of the manager port of a `tl_width_conv` to a `data_width`-byte bus: that of the
+  /// `tl_downsizer` or `tl_upsizer` it uses. Equal widths keep `cfg`.
+  function automatic tl_cfg_t tl_width_conv_cfg(input tl_cfg_t cfg, input int unsigned data_width);
+    return (data_width < cfg.DataWidth) ? tl_downsizer_cfg(cfg, data_width) :
+           tl_upsizer_cfg(cfg, data_width);
+  endfunction
+
   /// Width of a counter that holds the beats of the largest message minus one. At least 1.
   function automatic int unsigned tl_beat_cnt_width(input tl_cfg_t cfg);
     int unsigned lg_bytes = $clog2(cfg.DataWidth);

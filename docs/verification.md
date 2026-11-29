@@ -27,7 +27,7 @@ scope. The checker and the random master take the conformance level and the larg
 | Layer | File | What it does |
 |---|---|---|
 | Checker | `checks/tl_assert.sv` | Protocol checker with struct ports, for binding onto a DUT |
-| Bound checkers | `checks/bind/<module>_bind.sv` | Bind `tl_assert` onto every port of `tl_cut`, `tl_err_slv`, `tl_to_mem`, `tl_demux`, `tl_mux`, `tl_source_remap`, `tl_fifo`, `tl_cdc`, `tl_fragmenter`, `tl_atomics`, `tl_hint_term`, `tl_uh_to_ul`, `tl_downsizer` and `tl_upsizer` (array ports through `checks/tl_assert_ports.sv`) |
+| Bound checkers | `checks/bind/<module>_bind.sv` | Bind `tl_assert` onto every port of `tl_cut`, `tl_err_slv`, `tl_to_mem`, `tl_demux`, `tl_mux`, `tl_source_remap`, `tl_fifo`, `tl_cdc`, `tl_fragmenter`, `tl_atomics`, `tl_hint_term`, `tl_uh_to_ul`, `tl_downsizer`, `tl_upsizer` and `tl_width_conv` (array ports through `checks/tl_assert_ports.sv`) |
 | DV package | `vip/tl_test_pkg.sv` | Beat classes, driver, random master and slave, monitor, scoreboard |
 | Memory model | `vip/tl_sim_mem.sv` | Memory slave for end-to-end data checks; several requests, optionally out of order |
 | TB interface | `vip/tl_if.sv` | `tl_if` interface for the class-based driver |
@@ -123,7 +123,7 @@ astli.toml         package, `checks` and `vip` features, build profiles
 include/tilelink/  typedef.svh, assign.svh
 rtl/               tl_pkg.sv, tl_cut.sv, tl_err_slv.sv, tl_demux.sv, tl_mux.sv, tl_xbar.sv,
                    tl_to_mem.sv, tl_source_remap.sv, tl_fifo.sv, tl_cdc.sv, tl_fragmenter.sv,
-                   tl_atomics.sv, tl_hint_term.sv, tl_uh_to_ul.sv, tl_downsizer.sv, tl_upsizer.sv,
+                   tl_atomics.sv, tl_hint_term.sv, tl_uh_to_ul.sv, tl_downsizer.sv, tl_upsizer.sv, tl_width_conv.sv,
                    tl_burst_lock.sv (burst tracking for the demux and mux)
 checks/            protocol checkers and binds (feature `checks`)
 vip/               reusable testbench pieces (feature `vip`)
@@ -182,6 +182,7 @@ builds only): a run that exceeds its `MaxCycles` fails. To let error phases run,
 | `tb_tl_uh_to_ul` | `tl_uh_to_ul` on 4- and 8-byte buses with 32-byte bursts (one point each). On an out-of-order TL-UL memory with a scoreboard: every TL-UH opcode correct, large atomics denied, every Intent answered with a HintAck, and the TL-UL checker silent, so no burst, atomic or Intent reaches the memory. On `tl_comb_slave`: checkers silent. Directed: a 32-byte Put and Get take 8 or 4 single beats at the memory, a 32-byte Intent none, an atomic a Get and a Put |
 | `tb_tl_downsizer` | `tl_downsizer` from 16 bytes to 8 and 4, on TL-UH with bursts up to 64 bytes and on TL-UL (one point each). Through `tl_atomics` into an out-of-order memory with a scoreboard: data, byte lanes and atomics' old values correct, atomics larger than the narrow bus denied. On a slave that denies 20% of responses and marks 10% of other data beats corrupt: a wide D beat is corrupt exactly if one of its narrow beats is. On it and on `tl_comb_slave`: checkers silent. On every path each message is the same on both sides, and every beat is split or gathered into the right number. Directed: the largest Put and Get move one narrow beat per cycle |
 | `tb_tl_upsizer` | `tl_upsizer` from 4 bytes to 8 and 16, on TL-UH with bursts up to 64 bytes and on TL-UL (one point each). Into an out-of-order memory (TL-UH: through `tl_atomics`) with a scoreboard: data, byte lanes and atomics' old values correct, narrow bursts of atomics included, atomics larger than the wide bus denied. With 10% of A data beats corrupt, on a slave that denies 20% of responses and marks 10% of other data beats corrupt: a wide A beat is corrupt exactly if one of its narrow beats is, and a narrow D beat exactly if its wide beat is. On `tl_comb_slave`: each narrow D beat is the right slice of the wide one, also for a response in the cycle of its request. On every path each message is the same on both sides, and every beat is gathered or split into the right number. Directed: the largest Put and Get move one narrow beat per cycle |
+| `tb_tl_width_conv` | `tl_width_conv` from 8 bytes to 2, 8 and 32, on TL-UH with bursts up to 32 bytes and on TL-UL (one point each), on an out-of-order memory with a scoreboard: data correct, checkers silent, every message the number of beats its size takes on the manager port's bus |
 
 These were checked by breaking the DUT or the VIP. `tb_tl_cut`: bypassing the cuts fails the latency
 check, and flipping a data bit fails the scoreboard. `tb_tl_err_slv`: clearing `denied` or `corrupt`,
@@ -218,7 +219,9 @@ beat, sending the wide A beat before the last narrow one, not gathering A beats,
 offset table, no bypass for a response in the cycle of its request, taking later D slices or their
 offset from the slave instead of the register, a missing beat step in the D slice, or taking the
 slave's D beat on every slice each fails. All but the address offset, the table and the bypass
-fail only on TL-UH, since on TL-UL every message is one beat on both sides. Beat counters one bit
+fail only on TL-UH, since on TL-UL every message is one beat on both sides. `tb_tl_width_conv`:
+taking the upsizer's config for a downsize fails the TL-UL downsize point; on TL-UH the two are
+the same. Beat counters one bit
 narrower than `MaxSize` needs fail `tb_tl_err_slv` and `tb_tl_to_mem`, and treating TL-UH links as
 single-beat fails every module with burst logic. A random master that ignores `MaxSize` fails the
 TL-UL points through the checkers, and a checker that bounds the size by `SizeWidth` instead fails
