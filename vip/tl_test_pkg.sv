@@ -376,8 +376,12 @@ package tl_test_pkg;
         bb.source  = b.source;
         bb.address = b.address;
         bb.mask    = b.mask;
-        bb.corrupt = b.corrupt;
-        bb.data    = b.data + i; // only data changes between beats
+        // Beat 0 has the roll from `rand_a_beat()`; no roll at 0%, so tests keep their streams.
+        bb.corrupt = (i == 0) ? b.corrupt :
+                     a_opcode_has_data(b.opcode) &&
+                     (CorruptPct > 0) &&
+                     ($urandom_range(1, 100) <= CorruptPct);
+        bb.data    = b.data + i; // only data and `corrupt` change between beats
         drv.send_a(bb);
       end
     endtask
@@ -593,13 +597,17 @@ package tl_test_pkg;
   ///
   /// Supports every TL-UH opcode. Writes and atomics take effect when the request is accepted, so no
   /// read may overlap a write in flight: use `tl_rand_master` with `NoAddrOverlap`. An atomic must
-  /// return the data from before its own write; an Intent has no effect.
+  /// return the data from before its own write; an Intent has no effect. Atomics are checked up to
+  /// 128 bytes, bursts included.
   class tl_scoreboard #(parameter tl_cfg_t Cfg = TlDefaultCfg);
     `TL_TYPEDEF_FIELDS_ANON_T(Cfg)
     typedef tl_a_beat #(.Cfg(Cfg)) a_beat_t;
     typedef tl_d_beat #(.Cfg(Cfg)) d_beat_t;
-    localparam int unsigned ByteW  = Cfg.DataWidth;
-    localparam int unsigned NumSrc = 2 ** Cfg.MstWidth;
+    localparam int unsigned ByteW          = Cfg.DataWidth;
+    localparam int unsigned NumSrc         = 2 ** Cfg.MstWidth;
+    // Bytes of the largest atomic checked, and of an atomic's response.
+    localparam int unsigned MaxAtomicBytes = (Cfg.MaxSize < 7) ? (2 ** Cfg.MaxSize) : 128;
+    localparam int unsigned OldBytes       = (MaxAtomicBytes > ByteW) ? MaxAtomicBytes : ByteW;
 
     logic [7:0]         gmem[addr_t];
     mailbox #(a_beat_t) a_mbx;
@@ -607,9 +615,9 @@ package tl_test_pkg;
 
     // Requests waiting for their response, by source, and their sources in request order.
     bit          pend[NumSrc];
-    a_beat_t     pend_a[NumSrc];          // first A beat
-    bit          pend_deny[NumSrc];       // the response must be denied
-    logic [7:0]  pend_old[NumSrc][ByteW]; // an atomic's bytes before its write, by byte lane
+    a_beat_t     pend_a[NumSrc];             // first A beat
+    bit          pend_deny[NumSrc];          // the response must be denied
+    logic [7:0]  pend_old[NumSrc][OldBytes]; // an atomic's bytes before its write, from `base`
     int unsigned order_q[$];
 
     // The testbench turns these counts into pass/fail.
@@ -665,17 +673,18 @@ package tl_test_pkg;
       ) if (b.mask[l]) gmem[base+idx*ByteW+l] = b.data[8*l +: 8];
     endfunction
 
-    /// Apply a single-beat atomic to memory and keep the old bytes for its response. The operand is
-    /// the `2**size` bytes from the access's first lane, least significant first.
-    function automatic void apply_atomic(input a_beat_t a);
+    /// Apply an atomic, given all its beats, to memory and keep the old bytes for its response. The
+    /// operand is the `2**size` bytes from the access's first lane, least significant first.
+    function automatic void apply_atomic(input a_beat_t beats[$]);
+      a_beat_t       a = beats[0];
       int unsigned   off = a.address % ByteW;
       int unsigned   n = 1 << a.size;
       addr_t         base = a.address & ~addr_t'(ByteW - 1);
       logic [1023:0] x = '0, y = '0, r;
       int unsigned   top = 8 * n - 1;
-      for (int unsigned l = 0; l < ByteW; l++) pend_old[a.source][l] = rd(base + l);
+      for (int unsigned k = 0; k < OldBytes; k++) pend_old[a.source][k] = rd(base + k);
       for (int unsigned i = 0; i < n; i++) begin
-        x[8*i +: 8] = a.data[8*(off+i) +: 8];
+        x[8*i +: 8] = beats[(off+i)/ByteW].data[8*((off+i)%ByteW) +: 8];
         y[8*i +: 8] = rd(base + off + i);
       end
       if (a.opcode == LogicalData) begin
@@ -722,7 +731,7 @@ package tl_test_pkg;
       if (d_opcode_has_data(dop) && !deny) begin
         mask_t am = nat_mask(a0.size, a0.address);
         for (int unsigned l = 0; l < ByteW; l++) if (am[l]) begin
-          logic [7:0] exp = a_opcode_is_atomic(a0.opcode) ? pend_old[a0.source][l] :
+          logic [7:0] exp = a_opcode_is_atomic(a0.opcode) ? pend_old[a0.source][idx*ByteW+l] :
                             rd(base + idx * ByteW + l);
           if (d.data[8*l +: 8] !== exp) begin
             error($sformatf("src %0d beat %0d lane %0d: read 0x%02x != expected 0x%02x", a0.source,
@@ -747,17 +756,27 @@ package tl_test_pkg;
         pend_a[src]    = a0;
         pend_deny[src] = expect_denied(a0);
         order_q.push_back(src);
-        // A denied request has no effect (§4.4). Atomics are checked as single beats.
+        // A denied request has no effect (§4.4). Beats of different messages do not interleave, so
+        // the next beats belong to this one. An atomic takes effect once all its beats are in.
         if (a_opcode_is_atomic(a0.opcode)) begin
-          if (!pend_deny[src] &&
-              (a_nb > 1)) error($sformatf("src %0d: multi-beat atomics are not supported", src));
-          if (!pend_deny[src]) apply_atomic(a0);
-        end else if (!pend_deny[src]) apply_write_beat(a0.opcode, base, 0, a0);
-        // Beats of different messages do not interleave, so the next beats belong to this one.
-        for (int unsigned i = 1; i < a_nb; i++) begin
-          a_beat_t ai;
-          a_mbx.get(ai);
-          if (!pend_deny[src]) apply_write_beat(a0.opcode, base, i, ai);
+          a_beat_t beats[$];
+          beats.push_back(a0);
+          for (int unsigned i = 1; i < a_nb; i++) begin
+            a_beat_t ai;
+            a_mbx.get(ai);
+            beats.push_back(ai);
+          end
+          if (!pend_deny[src] && ((1 << a0.size) > MaxAtomicBytes)) begin
+            error($sformatf("src %0d: atomics above %0d bytes are not supported", src,
+                            MaxAtomicBytes));
+          end else if (!pend_deny[src]) apply_atomic(beats);
+        end else begin
+          if (!pend_deny[src]) apply_write_beat(a0.opcode, base, 0, a0);
+          for (int unsigned i = 1; i < a_nb; i++) begin
+            a_beat_t ai;
+            a_mbx.get(ai);
+            if (!pend_deny[src]) apply_write_beat(a0.opcode, base, i, ai);
+          end
         end
       end
     endtask

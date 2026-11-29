@@ -1,6 +1,7 @@
 // Slave that answers each request in the cycle its first A beat is accepted (spec §4.2), with
 // `a_ready` tied to `d_ready` for that beat. A Put burst gets its AccessAck on the first beat, before
-// the rest of its A beats. A Get burst sends its other D beats next, with `a_ready` low. Data reads 0.
+// the rest of its A beats. A Get burst sends its other D beats next, with `a_ready` low. Byte lane
+// `l` reads `l`, so a test can tell the lanes apart.
 // Supports Get, PutFullData, PutPartialData and Intent.
 
 `include "tilelink/typedef.svh"
@@ -31,6 +32,9 @@ module tl_comb_slave #(
     d_new.opcode = a_to_d_opcode(req_i.a.opcode);
     d_new.size   = req_i.a.size;
     d_new.source = req_i.a.source;
+    if (d_opcode_has_data(d_new.opcode)) begin
+      for (int unsigned l = 0; l < Cfg.DataWidth; l++) d_new.data[8*l +: 8] = 8'(l);
+    end
   end
 
   assign a_beats = tl_num_beats(a_opcode_has_data(req_i.a.opcode), int'(req_i.a.size),

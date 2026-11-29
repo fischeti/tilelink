@@ -196,6 +196,16 @@ package tl_pkg;
     return c;
   endfunction
 
+  /// Config of the manager port of a `tl_upsizer` to a `data_width`-byte bus. TL-UL stays TL-UL, so
+  /// its largest size grows to the wider bus word, and `SizeWidth` with it if needed.
+  function automatic tl_cfg_t tl_upsizer_cfg(input tl_cfg_t cfg, input int unsigned data_width);
+    tl_cfg_t c = cfg;
+    c.DataWidth = data_width;
+    if (cfg.Level == UL) c.MaxSize = $clog2(data_width);
+    if (c.MaxSize > 2 ** c.SizeWidth - 1) c.SizeWidth = $clog2(c.MaxSize + 1);
+    return c;
+  endfunction
+
   /// Width of a counter that holds the beats of the largest message minus one. At least 1.
   function automatic int unsigned tl_beat_cnt_width(input tl_cfg_t cfg);
     int unsigned lg_bytes = $clog2(cfg.DataWidth);

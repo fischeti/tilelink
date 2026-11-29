@@ -34,6 +34,7 @@ Verification status lives in [verification.md](verification.md).
 | `tl_hint_term` | TL-UH to TL-UH, for a slave without hints: answers each Intent with a HintAck between the slave's D messages; one held at a time |
 | `tl_uh_to_ul` | TL-UH to TL-UL: `tl_hint_term`, `tl_fragmenter` to one beat, then `tl_atomics`. Manager port config `tl_uh_to_ul_cfg(Cfg)` |
 | `tl_downsizer` | To a narrower data bus, at full rate: splits wide A beats into narrow ones and gathers narrow D beats. Messages stay the same; one larger than the narrow bus becomes a burst, so the manager port (`tl_downsizer_cfg(Cfg, MstDataWidth)`) is TL-UH. Add `tl_uh_to_ul` for a TL-UL slave |
+| `tl_upsizer` | To a wider data bus, at full rate: gathers narrow A beats into wide ones and splits wide D beats. Messages stay the same; a table of each source's slice offset picks the D lanes. Manager port config `tl_upsizer_cfg(Cfg, MstDataWidth)`: the same level, TL-UL's largest size grown to the wide bus word |
 
 ## Planned
 
@@ -46,6 +47,4 @@ Verification status lives in [verification.md](verification.md).
 
 ### Adapters
 
-- **`tl_upsizer`**: to a wider data bus. Needs the address offset of each source in flight to pick
-  the D lanes.
 - **`tl_width_conv`**: `tl_downsizer` or `tl_upsizer`, picked by the two widths.
