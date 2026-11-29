@@ -145,13 +145,13 @@ just test xbar --seeds 8     # each under 8 random seeds
 just lint                    # astli fmt --check, lint, check of every point
 just fmt                     # astli fmt
 astli test --list            # the points
-astli test --exact 'tb_tl_xbar[NumCuts=1]' --seed 7 --nocapture  # one run, with its output
+astli test --exact 'tb_tl_xbar[Level=UL]' --seed 7 --nocapture  # one run, with its output
 ```
 
 Every `tb_*` module is marked `(* astli_test *)`, so `astli test` finds it without a list.
-`tb_tl_cut` and `tb_tl_xbar` sweep `NumCuts` with `astli_sweep`, one point per value, such as
+`tb_tl_cut` sweeps `NumCuts` with `astli_sweep`, one point per value, such as
 `tb_tl_cut[NumCuts=3]`. Several sweeps in one test give one point per combination, e.g.
-`tb_tl_xbar[NumCuts=1,Level=UL]`. A run's seed comes from its point name, or from `--seed` or `--seeds`, and
+`tb_tl_atomics[DataWidth=8,Bursts=1,Narrow=0]`. A run's seed comes from its point name, or from `--seed` or `--seeds`, and
 reaches `$urandom` through `+verilator+seed`, so the testbenches set no seed of their own. A failure
 prints the command that repeats it.
 
@@ -174,7 +174,7 @@ builds only): a run that exceeds its `MaxCycles` fails. To let error phases run,
 | `tb_tl_err_slv` | `tl_err_slv` on TL-UH (bursts up to exactly `MaxSize`) and TL-UL: denies every request, marks data beats corrupt, and sends the right number of beats per message |
 | `tb_tl_demux` | `tl_demux` on TL-UH and TL-UL, with three memories and an error slave: data correct, every port used, select held during A bursts, D bursts not interleaved |
 | `tb_tl_mux` | `tl_mux` on TL-UH and TL-UL, with four masters on one memory: data correct per port, responses back on the right port, A bursts not interleaved |
-| `tb_tl_xbar` | `tl_xbar` 3x3 with 0 and 1 cuts per link, on TL-UH and TL-UL (one point each): data correct, every master reaches every memory, unmapped requests denied or sent to the default port, latency `NumCuts` |
+| `tb_tl_xbar` | `tl_xbar` 3x3 on TL-UH and TL-UL (one point each): data correct, every master reaches every memory, unmapped requests denied or sent to the default port, no latency |
 | `tb_tl_source_remap` | `tl_source_remap` with 1, 3 and 8 IDs, on TL-UH and TL-UL (one point each), behind a 4-port `tl_mux` on an out-of-order memory: data correct per port, at most `NumIds` in flight and A stalls when all are taken. A second remapper on `tl_comb_slave` gets responses in the cycle of the first A beat, and (TL-UH) Put bursts acked before their last beat |
 | `tb_tl_fifo` | `tl_fifo` with depth 0, 1 and 4 (one point each) on a memory that holds two requests: data correct, each FIFO fills to exactly its depth, latency 1 per channel (0 for wires) |
 | `tb_tl_cdc` | `tl_cdc` with the manager clock at 3.1, 10.3 and 27 ns against 10 ns (one point each): data correct, checkers silent in both domains, no beat lost |

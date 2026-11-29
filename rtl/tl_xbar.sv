@@ -7,7 +7,8 @@
 // collects requests from all subordinate ports with a `tl_mux`, which adds the subordinate port
 // index to the source: the manager ports' config is `tl_pkg::tl_mux_cfg(Cfg, NumSlvPorts)`.
 //
-// `NumCuts` puts a `tl_cut` with that many stages on every link between a demux and a mux.
+// The crossbar has no registers on its paths: a request reaches its manager port, and a response
+// its subordinate port, in the same cycle. Put a `tl_cut` on the ports that need one.
 
 `include "tilelink/typedef.svh"
 `include "chlotzli/assertions.svh"
@@ -17,7 +18,6 @@ module tl_xbar #(
   parameter  int unsigned     NumSlvPorts = 2,
   parameter  int unsigned     NumMstPorts = 2,
   parameter  int unsigned     NumRules    = 1,
-  parameter  int unsigned     NumCuts     = 0,
   /// Manager port index, as in the address rules.
   localparam type             mst_idx_t   = logic [chl_pkg::idx_width(NumMstPorts)-1:0],
   /// Address rules: rule `r` sends `RuleFirstAddr[r]` to `RuleLastAddr[r]`, both included, to
@@ -55,8 +55,8 @@ module tl_xbar #(
   end
 
   // Links between demuxes and muxes, `[subordinate port][manager port]`.
-  slv_req_t [NumSlvPorts-1:0][NumMstPorts-1:0] dmx_reqs, mux_reqs;
-  slv_rsp_t [NumSlvPorts-1:0][NumMstPorts-1:0] dmx_rsps, mux_rsps;
+  slv_req_t [NumSlvPorts-1:0][NumMstPorts-1:0] link_reqs;
+  slv_rsp_t [NumSlvPorts-1:0][NumMstPorts-1:0] link_rsps;
 
   // ------------------------------------------------------------------------------------------------
   // Subordinate ports: decode and demux
@@ -110,20 +110,8 @@ module tl_xbar #(
     );
 
     for (genvar j = 0; j < NumMstPorts; j++) begin : gen_link
-      assign dmx_reqs[i][j] = reqs[j];
-      assign rsps[j]        = dmx_rsps[i][j];
-
-      tl_cut #(
-        .Cfg    (Cfg),
-        .NumCuts(NumCuts)
-      ) i_cut (
-        .clk_i    (clk_i),
-        .rst_ni   (rst_ni),
-        .slv_req_i(dmx_reqs[i][j]),
-        .slv_rsp_o(dmx_rsps[i][j]),
-        .mst_req_o(mux_reqs[i][j]),
-        .mst_rsp_i(mux_rsps[i][j])
-      );
+      assign link_reqs[i][j] = reqs[j];
+      assign rsps[j]         = link_rsps[i][j];
     end
   end
 
@@ -136,8 +124,8 @@ module tl_xbar #(
     slv_rsp_t [NumSlvPorts-1:0] rsps;
 
     for (genvar i = 0; i < NumSlvPorts; i++) begin : gen_link
-      assign reqs[i]        = mux_reqs[i][j];
-      assign mux_rsps[i][j] = rsps[i];
+      assign reqs[i]         = link_reqs[i][j];
+      assign link_rsps[i][j] = rsps[i];
     end
 
     tl_mux #(

@@ -58,7 +58,7 @@ Verification status lives in [verification.md](verification.md).
 | `tl_burst_lock` | Tracks a burst on one channel and holds a select for it |
 | `tl_demux` | One port to `NumPorts`, routed by a select input |
 | `tl_mux` | `NumPorts` to one, port index in the upper source bits |
-| `tl_xbar` | Address-decoded crossbar from demuxes, error slaves, cuts and muxes |
+| `tl_xbar` | Address-decoded crossbar from demuxes, error slaves and muxes; no registers on its paths |
 | `tl_to_mem` | To an SRAM-style interface (`req/gnt`, `rvalid/rdata`). On a link with atomics, a `tl_atomics` in front does them |
 | `tl_source_remap` | Maps a wide source onto `NumIds` IDs from a table; at most `NumIds` in flight |
 | `tl_fifo` | FIFO of `ADepth` beats on A and `DDepth` on D; 0 is wires |

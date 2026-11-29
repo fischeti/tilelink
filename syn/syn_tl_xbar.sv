@@ -9,7 +9,6 @@ module syn_tl_xbar #(
   parameter  int unsigned MstWidth    = 4,
   parameter  int unsigned NumSlvPorts = 4,
   parameter  int unsigned NumMstPorts = 4,
-  parameter  int unsigned NumCuts     = 0,
   localparam tl_pkg::tl_cfg_t Cfg       = tl_pkg::tl_uh_cfg(
       .data_width(DataWidth), .max_size(MaxSize), .mst_width(MstWidth), .atomics(Atomics),
       .hints(Hints)
@@ -46,7 +45,6 @@ module syn_tl_xbar #(
     .NumSlvPorts  (NumSlvPorts),
     .NumMstPorts  (NumMstPorts),
     .NumRules     (NumMstPorts),
-    .NumCuts      (NumCuts),
     .RuleFirstAddr(rule_addrs(0)),
     .RuleLastAddr (rule_addrs((1 << 24) - 1)),
     .RuleMstPort  (rule_ports())

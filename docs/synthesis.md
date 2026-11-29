@@ -46,9 +46,9 @@ numbers by up to about 20%, so only larger differences say something about the R
 | mux.NumPorts=2 | 30.4 | 0.52 | 7 | 348 | 257 | 282 | 191 |
 | mux.NumPorts=4 | 73.2 | 1.25 | 10 | 481 | 387 | 416 | 307 |
 | mux.NumPorts=8 | 161.4 | 2.77 | 13 | 512 | 397 | 464 | 352 |
-| xbar.NumSlvPorts=2.NumMstPorts=2 | 139.1 | 2.38 | 78 | 477 | 424 | 384 | 361 |
-| xbar.NumSlvPorts=4.NumMstPorts=4 | 576.4 | 9.88 | 204 | 591 | 564 | 496 | 508 |
-| xbar.NumSlvPorts=8.NumMstPorts=8 | 2269.9 | 38.92 | 544 | 745 | 751 | 656 | 656 |
+| xbar.NumSlvPorts=2.NumMstPorts=2 | 138.9 | 2.38 | 78 | 500 | 423 | 395 | 359 |
+| xbar.NumSlvPorts=4.NumMstPorts=4 | 579.9 | 9.94 | 204 | 586 | 585 | 513 | 520 |
+| xbar.NumSlvPorts=8.NumMstPorts=8 | 2270.8 | 38.94 | 544 | 738 | 721 | 649 | 632 |
 | source_remap.NumIds=2 | 15.0 | 0.26 | 17 | 274 | 216 | 176 | 126 |
 | source_remap.NumIds=4 | 22.7 | 0.39 | 28 | 310 | 228 | 205 | 193 |
 | source_remap.NumIds=8 | 38.7 | 0.66 | 49 | 331 | 238 | 234 | 204 |
@@ -64,7 +64,7 @@ numbers by up to about 20%, so only larger differences say something about the R
 | downsizer.MstDataWidth=4 | 144.6 | 2.48 | 185 | 229 | 209 | 226 | 178 |
 | upsizer.MstDataWidth=16 | 261.9 | 4.49 | 307 | 278 | 259 | 345 | 332 |
 | width_conv.MstDataWidth=4 | 144.6 | 2.48 | 185 | 229 | 209 | 226 | 178 |
-| chain | 1241.0 | 21.28 | 867 | 1557 | 1462 | 1362 | 1354 |
+| chain | 1243.6 | 21.32 | 867 | 1505 | 1512 | 1366 | 1373 |
 
 - The longest paths are in `tl_atomics`: from the held atomic (`req_q`) through the 64-bit add or
   compare to `mst_req_o.a.data`, with no flop after it. ABC maps that add as a long carry chain.

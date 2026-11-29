@@ -1,11 +1,11 @@
-// Test for `tl_xbar`, once per swept `NumCuts` per link, on TL-UH and TL-UL links.
+// Test for `tl_xbar`, on TL-UH and TL-UL links.
 //
 // Three masters, three `tl_sim_mem` slaves. Master `m` owns the window `[m * 0x400, (m+1) * 0x400)`:
 // `0x000..0x2ff` of it map to memories 0..2, `0x300..0x3ff` are unmapped. Masters 0 and 1 have no
 // default port, so their unmapped requests are denied; master 2 sends them to memory 0.
 //   * Random Get/Put traffic from all masters, 4 in flight each: scoreboards and checkers clean,
 //     every master reaches every memory, unmapped requests denied or sent to the default port.
-//   * One Get on a quiet bus: each channel takes exactly `NumCuts` cycles from port to port.
+//   * One Get on a quiet bus: each channel goes from port to port in the same cycle.
 `include "tilelink/typedef.svh"
 `include "tilelink/assign.svh"
 
@@ -14,8 +14,6 @@ module tb_tl_xbar;
   import tl_pkg::*;
   import tl_test_pkg::*;
 
-  (* astli_sweep = "0, 1" *)
-  parameter int unsigned NumCuts = 0;
   // TL-UL links: single beats only.
   (* astli_sweep = "UL, UH" *)
   parameter tl_level_e Level = UH;
@@ -87,7 +85,6 @@ module tb_tl_xbar;
     .NumSlvPorts  (NumSlv),
     .NumMstPorts  (NumMst),
     .NumRules     (NumRules),
-    .NumCuts      (NumCuts),
     .RuleFirstAddr(rule_addrs(0)),
     .RuleLastAddr (rule_addrs(MemBytes - 1)),
     .RuleMstPort  (rule_ports())
@@ -317,11 +314,9 @@ module tb_tl_xbar;
     assert ((up_denied[0] > 0) && (up_denied[1] > 0) && (up_denied[DefaultSlv] == 0))
       else $error("unmapped -> denied, or the default port on master 2: %0d/%0d/%0d denied beats",
                   up_denied[0], up_denied[1], up_denied[2]);
-    assert ((dn_a_cyc - up_a_cyc == NumCuts) && (up_d_cyc - dn_d_cyc == NumCuts))
-      else $error(
-          "single Get on a quiet bus -> latency %0d per channel: A %0d->%0d, D %0d->%0d (cycles)",
-          NumCuts, up_a_cyc, dn_a_cyc, dn_d_cyc, up_d_cyc
-      );
+    assert ((dn_a_cyc == up_a_cyc) && (up_d_cyc == dn_d_cyc))
+      else $error("single Get on a quiet bus -> no latency: A %0d->%0d, D %0d->%0d (cycles)",
+                  up_a_cyc, dn_a_cyc, dn_d_cyc, up_d_cyc);
 
     $finish;
   end
