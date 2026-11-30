@@ -55,8 +55,9 @@ verification before changing either.
 - No fixed seeds. The seed comes from the test point's name or `--seed`.
 - Show that a new check can fail: break the DUT, see the test fail, restore it, and add a line to
   the list in `docs/verification.md`.
-- `checks/` and `vip/` are exported features. They must not depend on each other. `test/` is the
-  workspace member `tilelink-test`, which takes tilelink with both, as a dependent does.
+- `checks/` and `vip/` are exported features (`assert` is `checks/` without the binds). They
+  must not depend on each other. `test/` is the workspace member `tilelink-test`, which takes
+  tilelink with both, as a dependent does.
 
 ## Prose
 

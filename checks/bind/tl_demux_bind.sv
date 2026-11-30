@@ -1,10 +1,8 @@
 // Copyright 2026 Tim Fischer
 // SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
 
-// Binds `tl_assert` onto every port of `tl_demux`. Define `TL_ASSERT_NO_BIND` to leave it out.
+// Binds `tl_assert` onto every port of `tl_demux`.
 // One file per module, so a filelist for one top keeps only the binds it needs.
-
-`ifndef TL_ASSERT_NO_BIND
 
 bind tl_demux tl_assert #(
   .Cfg(Cfg)
@@ -23,5 +21,3 @@ bind tl_demux tl_assert_ports #(
   .tl_reqs_i(mst_reqs_o),
   .tl_rsps_i(mst_rsps_i)
 );
-
-`endif // TL_ASSERT_NO_BIND

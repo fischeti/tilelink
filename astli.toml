@@ -11,7 +11,9 @@ sources = ["rtl", "include"]
 include-dirs = ["include"]
 
 [features]
-# Protocol checkers, bound onto every port of the TileLink modules; simulation only.
+# The protocol checker `tl_assert` alone, to instantiate on your own ports; simulation only.
+assert = { sources = ["checks/tl_assert.sv", "checks/tl_assert_ports.sv"] }
+# `tl_assert`, bound onto every port of the TileLink modules; simulation only.
 checks = { sources = ["checks/**"] }
 # Testbench pieces: interface, driver, random agents, monitor, scoreboard, memory and corner-case
 # slaves; simulation only. Independent of `checks`.

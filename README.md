@@ -198,10 +198,10 @@ tilelink = { git = "https://github.com/fischeti/tilelink.git", version = "0.1.0"
 This adds `rtl/`, the `include/` directory (so `` `include "tilelink/typedef.svh" `` works
 directly), and the [chlotzli](https://github.com/fischeti/chlotzli) dependency.
 
-Two optional features are disabled by default and intended for simulation only:
+Three optional features are disabled by default and intended for simulation only:
 
-- `checks`: includes `tl_assert` and binds it onto every port of every `tilelink` module. Define
-  `TL_ASSERT_NO_BIND` if you want `tl_assert` without the automatic binds.
+- `checks`: includes `tl_assert` and binds it onto every port of every `tilelink` module.
+- `assert`: includes `tl_assert` alone, without the binds, to instantiate on your own ports.
 - `vip`: includes testbench components (`tl_if`, random master/slave, monitor, scoreboard, and
   `tl_sim_mem`). See [docs/verification.md](docs/verification.md).
 

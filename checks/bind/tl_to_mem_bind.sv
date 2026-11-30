@@ -1,10 +1,8 @@
 // Copyright 2026 Tim Fischer
 // SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
 
-// Binds `tl_assert` onto every port of `tl_to_mem`. Define `TL_ASSERT_NO_BIND` to leave it out.
+// Binds `tl_assert` onto every port of `tl_to_mem`.
 // One file per module, so a filelist for one top keeps only the binds it needs.
-
-`ifndef TL_ASSERT_NO_BIND
 
 bind tl_to_mem tl_assert #(
   .Cfg(Cfg)
@@ -14,5 +12,3 @@ bind tl_to_mem tl_assert #(
   .tl_req_i(slv_req_i),
   .tl_rsp_i(slv_rsp_o)
 );
-
-`endif // TL_ASSERT_NO_BIND

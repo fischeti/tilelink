@@ -33,9 +33,9 @@ hints from `Cfg.MaxSize`, `Cfg.Atomics`, `Cfg.AtomicSize` and `Cfg.Hints`.
 | TB interface | `vip/tl_if.sv` | `tl_if` interface for the class-based driver |
 | Same-cycle slave | `vip/tl_comb_slave.sv` | Answers in the cycle of the first A beat; a Put burst gets its AccessAck before its last beat. Byte lane `l` reads `l` |
 
-`checks/` is the `checks` feature and `vip/` the `vip` feature; both are simulation only. A
-downstream package takes the checkers alone, e.g. for a system simulation, or both to write
-TileLink testbenches:
+`checks/` is the `checks` feature and `vip/` the `vip` feature; both are simulation only. The
+`assert` feature is `tl_assert` and `tl_assert_ports` without the binds. A downstream package takes
+the checkers alone, e.g. for a system simulation, or both to write TileLink testbenches:
 
 ```toml
 tilelink = { git = "...", features = ["checks"] }
@@ -47,9 +47,8 @@ tilelink = { git = "...", features = ["checks", "vip"] }
 The bind files check every link inside the RTL, e.g. the 18 links between demuxes, cuts and muxes
 in a 3x3 `tl_xbar`. There is one file per module, so astli includes only the binds for modules in
 the design. Bound checkers keep `Fatal = 1`: a violation stops the simulation with the instance
-path and exit code 1. Define `TL_ASSERT_NO_BIND` to leave them out. The testbenches still
-instantiate their own checkers at the DUT ports, with `Fatal = 0`, to count violations and run
-negative phases.
+path and exit code 1. The testbenches still instantiate their own checkers at the DUT ports, with
+`Fatal = 0`, to count violations and run negative phases.
 
 ### Checker rules
 
@@ -121,13 +120,13 @@ use `NoAddrOverlap`. Without it, the scoreboard fails as soon as a cut sits in f
 ## Repo layout
 
 ```
-astli.toml         package, `checks` and `vip` features, build profiles; the workspace root
+astli.toml         package, `assert`, `checks` and `vip` features, build profiles; the workspace root
 include/tilelink/  typedef.svh, assign.svh, assertions.svh
 rtl/               tl_pkg.sv, tl_cut.sv, tl_err_slv.sv, tl_demux.sv, tl_mux.sv, tl_xbar.sv,
                    tl_to_mem.sv, tl_source_remap.sv, tl_fifo.sv, tl_cdc.sv, tl_fragmenter.sv,
                    tl_atomics.sv, tl_hint_term.sv, tl_uh_to_ul.sv, tl_downsizer.sv, tl_upsizer.sv, tl_width_conv.sv,
                    tl_burst_lock.sv (burst tracking for the demux and mux)
-checks/            protocol checkers and binds (feature `checks`)
+checks/            protocol checkers and binds (features `assert` and `checks`)
 vip/               reusable testbench pieces (feature `vip`)
 test/              the workspace member `tilelink-test`, not exported
   tb/              the testbenches, tb_tl_<module>.sv
