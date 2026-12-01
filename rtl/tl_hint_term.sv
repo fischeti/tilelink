@@ -9,6 +9,9 @@
 // A hint has no effect on memory, so its HintAck needs no order against other messages. One Intent
 // is held at a time: the next waits, and so does everything behind it, until the HintAck is taken.
 // The HintAck goes out between the slave's D messages, never inside a burst.
+//
+// Every Intent is answered, whatever its address: in front of an address decoder, one for an
+// unmapped address gets a HintAck instead of the decoder's denied response.
 
 `include "tilelink/typedef.svh"
 `include "chlotzli/registers.svh"

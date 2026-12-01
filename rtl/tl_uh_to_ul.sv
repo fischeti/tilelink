@@ -8,7 +8,8 @@
 // beat, an atomic larger than a beat is denied, and one atomic is handled at a time. A stage with
 // nothing to do on the `Cfg` link is wires.
 //
-// Intents are answered first, so a large one gets its HintAck without being split.
+// Intents are answered first, so a large one gets its HintAck without being split. As in
+// `tl_hint_term`, that holds for every address, also one a decoder behind it would deny.
 
 `include "tilelink/typedef.svh"
 `include "chlotzli/assertions.svh"
