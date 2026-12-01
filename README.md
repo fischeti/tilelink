@@ -197,7 +197,7 @@ astli add https://github.com/fischeti/tilelink.git
 
 ```toml
 [dependencies]
-tilelink = { git = "https://github.com/fischeti/tilelink.git", version = "0.1.0" }
+tilelink = { git = "https://github.com/fischeti/tilelink.git", version = "0.2.0" }
 ```
 
 This adds `rtl/`, the `include/` directory (so `` `include "tilelink/typedef.svh" `` works
@@ -214,14 +214,14 @@ You can enable them unconditionally on the dependency:
 
 ```toml
 [dependencies]
-tilelink = { git = "https://github.com/fischeti/tilelink.git", version = "0.1.0", features = ["checks", "vip"] }
+tilelink = { git = "https://github.com/fischeti/tilelink.git", version = "0.2.0", features = ["checks", "vip"] }
 ```
 
 Or gate them behind a simulation feature in your own `astli.toml` so they stay out of synthesis:
 
 ```toml
 [dependencies]
-tilelink = { git = "https://github.com/fischeti/tilelink.git", version = "0.1.0" }
+tilelink = { git = "https://github.com/fischeti/tilelink.git", version = "0.2.0" }
 
 [features]
 sim = { dependencies = ["tilelink/checks", "tilelink/vip"] }
