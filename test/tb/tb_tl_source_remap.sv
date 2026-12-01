@@ -53,10 +53,8 @@ module tb_tl_source_remap;
 
   tl_req_t [NumPorts-1:0] up_req;
   tl_rsp_t [NumPorts-1:0] up_rsp;
-  // The DUT passes `a.source` to `d.source` and the mux routes `d_ready` by it: split the structs,
-  // or Verilator sees a loop.
-  wide_req_t mid_req /* verilator split_var */ ;
-  wide_rsp_t mid_rsp /* verilator split_var */ ;
+  wide_req_t mid_req;
+  wide_rsp_t mid_rsp;
   nar_req_t  dn_req;
   nar_rsp_t  dn_rsp;
 

@@ -41,8 +41,9 @@ module tl_atomics #(
   /// Subordinate port, facing the master.
   input  req_t slv_req_i,
   output rsp_t slv_rsp_o,
-  /// Manager port, facing the slave: no atomics.
-  output req_t mst_req_o,
+  /// Manager port, facing the slave: no atomics. Split for Verilator, since `d_ready` follows the D
+  /// message: whole, it would form a loop with a slave that answers in the cycle of the request.
+  output req_t mst_req_o /* verilator split_var */ ,
   input  rsp_t mst_rsp_i
 );
   import tl_pkg::*;

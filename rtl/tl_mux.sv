@@ -29,8 +29,9 @@ module tl_mux #(
   /// Subordinate ports, facing the masters.
   input  slv_req_t [NumPorts-1:0] slv_reqs_i,
   output slv_rsp_t [NumPorts-1:0] slv_rsps_o,
-  /// Manager port, facing the slave.
-  output mst_req_t mst_req_o,
+  /// Manager port, facing the slave. Split for Verilator, since `d_ready` follows `d.source`: whole,
+  /// it would form a loop with a slave that answers in the cycle of the request.
+  output mst_req_t mst_req_o /* verilator split_var */ ,
   input  mst_rsp_t mst_rsp_i
 );
   import tl_pkg::*;
