@@ -317,6 +317,13 @@ package tl_test_pkg;
       return m;
     endfunction
 
+    /// Where a request goes, given its aligned address in the window. Default: there. Override it
+    /// to spread the window over several regions. It must map no two addresses to one, and move
+    /// aligned blocks of at least `2**Cfg.MaxSize` bytes, so that a message stays in one piece.
+    virtual function addr_t map_addr(input addr_t addr);
+      return addr;
+    endfunction
+
     /// Make one legal random request.
     function automatic a_beat_t rand_a_beat();
       a_beat_t     b = new;
@@ -351,7 +358,7 @@ package tl_test_pkg;
       b.address = addr_t'($urandom);
       if (AddrSpaceBytes != 0) b.address = addr_t'(AddrBase) |
                                            (b.address & addr_t'(AddrSpaceBytes - 1));
-      b.address = b.address & ~((addr_t'(1) << size) - 1);
+      b.address = map_addr(b.address & ~((addr_t'(1) << size) - 1));
       b.mask    = (op == PutPartialData) ? (nat_mask(size, b.address) & mask_t'($urandom)) :
                   nat_mask(size, b.address);
       for (int unsigned l = 0; l < Cfg.DataWidth; l++) b.data[8*l +: 8] = 8'($urandom);

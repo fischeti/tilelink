@@ -88,7 +88,8 @@ Not checked yet: `param` values.
   free source ID, so `MaxOutstanding`
   requests can be in flight. Responses may come in any order. With `NoAddrOverlap`, no two
   requests in flight touch the same bytes. `AddrBase` and `AddrSpaceBytes` set its address window,
-  and `MaxDStall` holds `d_ready` low for random cycles.
+  which a subclass can spread over several regions by overriding `map_addr()`. `MaxDStall` holds
+  `d_ready` low for random cycles.
 - `tl_rand_slave` answers in order or, with `OutOfOrder`, in random order, with random stalls,
   `denied` responses and, with `CorruptPct`, single corrupt data beats.
 - `tl_monitor` sends accepted beats to mailboxes. `tl_scoreboard` keeps its own copy of memory and
