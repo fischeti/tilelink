@@ -166,8 +166,8 @@ the link sends what the port does not take, or their widths differ
 
 A larger example, [`examples/rtl/example_soc.sv`](examples/rtl/example_soc.sv), uses every module:
 two CPUs, a DMA in its own clock domain and an accelerator on a crossbar, in front of a main
-memory, a scratchpad, and TL-UL peripherals in a slow clock domain. `tb_example_soc` tests it, and
-`just syn example_soc` synthesizes it.
+memory, a scratchpad, and TL-UL peripherals in a slow clock domain. See
+[examples/README.md](examples/README.md) for its topology.
 
 ## Modules
 
