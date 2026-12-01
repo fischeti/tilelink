@@ -643,6 +643,12 @@ package tl_test_pkg;
       return order_q.size();
     endfunction
 
+    /// A request, for error messages: opcode, bytes, address and source.
+    function automatic string req_str(input a_beat_t a);
+      return $sformatf("%s of %0d B at 0x%0h from source %0d", a.opcode.name(), 1 << a.size,
+                       a.address, a.source);
+    endfunction
+
     /// True if the slave must deny this request. Default: never.
     virtual function bit expect_denied(input a_beat_t a0);
       return 1'b0;
@@ -720,14 +726,14 @@ package tl_test_pkg;
       input bit          deny
     );
       n_beats++;
-      if (d.opcode !== dop) error($sformatf("src %0d: D opcode %0d != expected %0d", a0.source,
+      if (d.opcode !== dop) error($sformatf("%s: D opcode %0d != expected %0d", req_str(a0),
                                             d.opcode, dop));
-      if (d.size !== a0.size) error($sformatf("src %0d: D size %0d != request size %0d", a0.source,
+      if (d.size !== a0.size) error($sformatf("%s: D size %0d != request size %0d", req_str(a0),
                                               d.size, a0.size));
-      if (d.denied !== deny) error($sformatf("src %0d: denied %0b, expected %0b", a0.source,
-                                             d.denied, deny));
+      if (d.denied !== deny) error($sformatf("%s: denied %0b, expected %0b", req_str(a0), d.denied,
+                                             deny));
       if (deny && d_opcode_has_data(dop) && (d.corrupt !== 1'b1)) begin
-        error($sformatf("src %0d beat %0d: denied data beat is not corrupt", a0.source, idx));
+        error($sformatf("%s, beat %0d: denied data beat is not corrupt", req_str(a0), idx));
       end
       // Reads: compare only the requested byte lanes. An atomic returns the bytes from before it.
       if (d_opcode_has_data(dop) && !deny) begin
@@ -736,7 +742,7 @@ package tl_test_pkg;
           logic [7:0] exp = a_opcode_is_atomic(a0.opcode) ? pend_old[a0.source][idx*ByteW+l] :
                             rd(base + idx * ByteW + l);
           if (d.data[8*l +: 8] !== exp) begin
-            error($sformatf("src %0d beat %0d lane %0d: read 0x%02x != expected 0x%02x", a0.source,
+            error($sformatf("%s, beat %0d lane %0d: read 0x%02x != expected 0x%02x", req_str(a0),
                             idx, l, d.data[8*l +: 8], exp));
           end
         end
@@ -753,7 +759,8 @@ package tl_test_pkg;
         src  = int'(a0.source);
         base = a0.address & ~addr_t'(ByteW - 1);
         a_nb = tl_num_beats(a_opcode_has_data(a0.opcode), int'(a0.size), ByteW);
-        if (pend[src]) error($sformatf("src %0d: new request while one is pending", src));
+        if (pend[src]) error($sformatf("%s: new request while %s is pending", req_str(a0),
+                                       req_str(pend_a[src])));
         pend[src]      = 1'b1;
         pend_a[src]    = a0;
         pend_deny[src] = expect_denied(a0);
@@ -769,7 +776,7 @@ package tl_test_pkg;
             beats.push_back(ai);
           end
           if (!pend_deny[src] && ((1 << a0.size) > MaxAtomicBytes)) begin
-            error($sformatf("src %0d: atomics above %0d bytes are not supported", src,
+            error($sformatf("%s: atomics above %0d bytes are not supported", req_str(a0),
                             MaxAtomicBytes));
           end else if (!pend_deny[src]) apply_atomic(beats);
         end else begin
