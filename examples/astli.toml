@@ -1,0 +1,11 @@
+# Copyright 2026 Tim Fischer
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
+# Example designs built from the tilelink modules. tilelink comes in as a dependent gets it.
+[package]
+name = "tilelink-examples"
+
+[dependencies]
+tilelink = { path = ".." }
+
+[top.example_soc]

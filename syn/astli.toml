@@ -7,6 +7,8 @@ name = "tilelink-syn"
 
 [dependencies]
 tilelink = { path = ".." }
+# `example_soc`, a synthesis point of its own.
+tilelink-examples = { path = "../examples" }
 
 # Synthesis points for `just syn`, see docs/synthesis.md. Each builds a wrapper `syn_tl_<module>`,
 # by default on a TL-UH link of 8 bytes, 64-byte messages, atomics, hints and 4 source bits.
@@ -108,4 +110,5 @@ params = { MstDataWidth = 16 }
 [top.syn_tl_width_conv]
 params = { MstDataWidth = 4 }
 
-[top.syn_tl_chain]
+# The SoC interconnect of `examples/`, with every module.
+[top.example_soc]

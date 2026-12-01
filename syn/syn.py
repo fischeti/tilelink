@@ -31,15 +31,13 @@ GROUPS = ["reg2reg", "in2reg", "reg2out", "in2out"]
 
 
 def points(filt):
-    """Yields (name, table, module, params) for each point whose name holds `filt`."""
+    """Yields (name, table, top module, params) for each point whose name holds `filt`."""
     tops = tomllib.loads((SYN / "astli.toml").read_text())["top"]
     for table, top in tops.items():
-        wrapper = top.get("top", table)
-        module = wrapper.removeprefix("syn_tl_")
-        if module == wrapper:
-            continue
+        module = top.get("top", table)
         params = top.get("params", {})
-        name = ".".join([module] + [f"{k}={v}" for k, v in params.items()])
+        short = module.removeprefix("syn_tl_")
+        name = ".".join([short] + [f"{k}={v}" for k, v in params.items()])
         if filt in name:
             yield name, table, module, params
 
@@ -93,7 +91,7 @@ def synth(point, libs, env):
     out.mkdir(parents=True, exist_ok=True)
     env = dict(
         env,
-        TOP=f"syn_tl_{module}",
+        TOP=module,
         FLIST=str(filelist(table, out)),
         PARAMS=" ".join(f"{k}={v}" for k, v in params.items()),
         LIBS=" ".join(libs),

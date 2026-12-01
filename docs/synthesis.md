@@ -20,8 +20,7 @@ placement, no wires, an ideal clock.
 gets it, without the checks. Each point is a wrapper `syn/rtl/syn_tl_<module>.sv` with the parameters
 of its table. The wrapper builds the link config from integer parameters, by default a TL-UH link of
 8 bytes, 64-byte messages, atomics, hints and 4 source bits, and instantiates the module.
-`syn_tl_chain` is a path through several modules: `tl_xbar`, then `tl_fragmenter` and
-`tl_to_mem`.
+`example_soc` is the interconnect of `examples/`, with every module and three clocks.
 
 - `syn/synth.tcl`: yosys maps the wrapper for delay, with a 100 ps target, so that ABC buffers and
   sizes. It leaves out ABC's `dc2`, which turns parallel-prefix adders into ripple-carry ones.
@@ -67,7 +66,7 @@ numbers by up to about 20%, so only larger differences say something about the R
 | downsizer.MstDataWidth=4 | 144.6 | 2.48 | 185 | 229 | 209 | 226 | 178 |
 | upsizer.MstDataWidth=16 | 261.9 | 4.49 | 307 | 278 | 259 | 345 | 332 |
 | width_conv.MstDataWidth=4 | 144.6 | 2.48 | 185 | 229 | 209 | 226 | 178 |
-| chain | 1243.6 | 21.32 | 867 | 1505 | 1512 | 1366 | 1373 |
+| example_soc | 4301.0 | 73.75 | 4942 | 1635 | 1521 | 1646 | 1505 |
 
 - The longest paths are in `tl_atomics`: from the held atomic (`req_q`) through the 64-bit add or
   compare to `mst_req_o.a.data`, with no flop after it. ABC maps that add as a long carry chain.
@@ -76,7 +75,8 @@ numbers by up to about 20%, so only larger differences say something about the R
   bytes (`AtomicSize = 3`) take 30% of the area and a fifth of the flops of whole-word atomics.
 - In `tl_demux`, `tl_mux` and `tl_xbar`, the worst paths run from a `tl_burst_lock` counter through
   the arbiter to the next count.
-- In the chain, A's ready goes back from `tl_to_mem` through `tl_fragmenter` and the xbar without
-  a flop. Its in→out time is below the sum of the three modules' in→out times.
+- In `example_soc`, the worst paths are on the scratchpad's path: from the DMA's `tl_cdc` or a
+  master's port through the crossbar into `tl_fragmenter`, and from the atomic `tl_atomics` holds
+  through its ALU to the scratchpad port.
 - Area grows linearly in `NumPorts` for `tl_demux` and `tl_mux`, in `NumIds` for
   `tl_source_remap`, and with the square of the ports for `tl_xbar`.
