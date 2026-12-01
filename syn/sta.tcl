@@ -3,7 +3,7 @@
 
 # Times the netlist of `TOP` as if a flop drove every input and took every output: inputs from a
 # flop's `QN` with no input delay, outputs into a flop's `D` with no output delay. A clock `X_clk_i`
-# times the ports `X_*`; `clk_i` times all of them; clocks are asynchronous to each other. Prints
+# times the ports `X_*`; `clk_i` times the others; clocks are asynchronous to each other. Prints
 # per path group the period it needs, in ps, and its ends. Inputs from the environment: `TOP`,
 # `LIBS`, `OUT`.
 # The ASAP7 libraries time some pins from outputs.
@@ -15,16 +15,31 @@ link_design $::env(TOP)
 set flop  DFFHQNx1_ASAP7_75t_R
 set clks  [get_ports *clk_i]
 set group {}
+set prefixes {}
 foreach c $clks {
-  set name [get_name $c]
-  create_clock -name $name -period 1000 $c
+  create_clock -name [get_name $c] -period 1000 $c
+  set prefix [string range [get_name $c] 0 end-5]
+  if {$prefix ne ""} { lappend prefixes $prefix }
+}
+# The ports whose name starts with one of `prefixes`, or with none of them.
+proc with_prefix {ports prefixes {want 1}} {
+  set keep {}
+  foreach p $ports {
+    set match 0
+    foreach x $prefixes { if {[string match ${x}* [get_name $p]]} { set match 1 } }
+    if {$match == $want} { lappend keep $p }
+  }
+  return $keep
+}
+foreach c $clks {
+  set name   [get_name $c]
   set prefix [string range $name 0 end-5]
   if {$prefix eq ""} {
-    set ins  [all_inputs -no_clocks]
-    set outs [all_outputs]
+    set ins  [with_prefix [all_inputs -no_clocks] $prefixes 0]
+    set outs [with_prefix [all_outputs] $prefixes 0]
   } else {
-    set ins  [get_ports -quiet ${prefix}*_i]
-    set outs [get_ports -quiet ${prefix}*_o]
+    set ins  [with_prefix [all_inputs -no_clocks] [list $prefix]]
+    set outs [with_prefix [all_outputs] [list $prefix]]
   }
   set_input_delay 0 -clock $name $ins
   set_output_delay 0 -clock $name $outs

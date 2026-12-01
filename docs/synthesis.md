@@ -27,7 +27,7 @@ of its table. The wrapper builds the link config from integer parameters, by def
   sizes. It leaves out ABC's `dc2`, which turns parallel-prefix adders into ripple-carry ones.
 - `syn/sta.tcl`: OpenSTA times the netlist as if a flop drove every input and took every output:
   inputs from a flop's `QN`, outputs into a flop's `D`, no input or output delay. A clock `X_clk_i`
-  times the ports `X_*`.
+  times the ports `X_*`, and `clk_i` the others.
 
 Each column is the period that one path group needs, in ps: flop to flop inside the module
 (reg→reg), input to flop (in→reg), flop to output (reg→out), and input to output (in→out). The
