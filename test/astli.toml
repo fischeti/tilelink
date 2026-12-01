@@ -11,3 +11,8 @@ tilelink = { path = "..", features = ["checks", "vip"] }
 chlotzli = { git = "https://github.com/fischeti/chlotzli.git", version = "0.1.0", features = ["vip"] }
 # `example_soc`, for tb_example_soc.
 tilelink-examples = { path = "../examples" }
+
+# A run that loops without advancing time never reaches `chl_tb_clk_rst`'s `MaxCycles`; this stops
+# it. The slowest runs take seconds.
+[test]
+timeout = 120

@@ -166,7 +166,8 @@ Builds go to `.astli/build/`.
 
 Each testbench runs all its phases, including the ones that inject errors, in one simulation.
 Clock, reset and timeout come from chlotzli's `chl_tb_clk_rst` (feature `vip`, which only
-`tilelink-test` enables): a run that exceeds its `MaxCycles` fails. To let error phases run,
+`tilelink-test` enables): a run that exceeds its `MaxCycles` fails. One that loops without advancing time
+runs into `[test] timeout` in `test/astli.toml`. To let error phases run,
 `tl_assert` has `Fatal = 0` (log and count instead of stopping), and `tl_sim_mem` has `inject_i`
 (corrupt one read response).
 
