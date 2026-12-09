@@ -41,7 +41,7 @@ In simulation, the bound `tl_assert` checks that each link keeps to its config.
 
 | Manager port's link | Modules |
 |---|---|
-| Same as `Cfg` | `tl_cut`, `tl_fifo`, `tl_cdc`, `tl_demux` |
+| Same as `Cfg` | `tl_cut`, `tl_fifo`, `tl_cdc`, `tl_demux`, `tl_isolate` |
 | Other shape | `tl_mux`, `tl_xbar`, `tl_source_remap` (`MstWidth`); `tl_downsizer`, `tl_upsizer`, `tl_width_conv` (`DataWidth`) |
 | Other contract | `tl_fragmenter` (`MaxSize`), `tl_atomics`, `tl_hint_term`, `tl_uh_to_ul` |
 | None | `tl_err_slv`, `tl_to_mem`: they take every link |
@@ -63,6 +63,7 @@ Verification status lives in [verification.md](verification.md).
 | `tl_source_remap` | Maps a wide source onto `NumIds` IDs from a table; at most `NumIds` in flight |
 | `tl_fifo` | FIFO of `ADepth` beats on A and `DDepth` on D; 0 is wires |
 | `tl_cdc` | Clock-domain crossing, one gray-code FIFO of `Depth` beats per channel |
+| `tl_isolate` | Isolates the manager port, e.g. for a slave that is reset or powered down: on `isolate_i`, holds new requests until those in flight finish, then raises `isolated_o` and zeroes the manager port's outputs and ignores its inputs. Requests wait meanwhile, or with `Terminate` are denied. No latency |
 | `tl_fragmenter` | Splits Get, Put and Intent above `MaxSize` into aligned fragments, one in flight, and merges the responses; denies atomics above `MaxSize`. A round trip per fragment: for TL-UL or small-burst slaves, not bandwidth |
 | `tl_atomics` | For a slave without atomics (`tl_atomics_cfg(Cfg)`): turns single-beat atomics into Get, ALU and Put, and denies larger ones. The ALU is `AtomicSize` wide, at most a bus word. Get, Put and Intent pass through, bursts included. An atomic waits for earlier Puts, then holds only Puts that overlap it; one atomic at a time |
 | `tl_hint_term` | For a slave without hints (`tl_hint_term_cfg(Cfg)`): answers each Intent with a HintAck between the slave's D messages; one held at a time. In front of an address decoder, it also answers Intents for unmapped addresses, which the decoder would deny |

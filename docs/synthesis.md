@@ -42,6 +42,8 @@ numbers by up to about 20%, so only larger differences say something about the R
 | fifo.ADepth=2.DDepth=2 | 268.5 | 4.60 | 402 | 234 | 164 | 196 | - |
 | cdc.Depth=4 | 574.6 | 9.85 | 832 | 337 | 179 | 217 | - |
 | err_slv | 14.0 | 0.24 | 16 | 275 | 194 | 128 | - |
+| isolate | 30.8 | 0.53 | 12 | 340 | 276 | 196 | 85 |
+| isolate.Terminate=1 | 45.2 | 0.77 | 28 | 358 | 285 | 241 | 83 |
 | demux.NumPorts=2 | 26.1 | 0.45 | 11 | 346 | 264 | 264 | 181 |
 | demux.NumPorts=4 | 42.7 | 0.73 | 21 | 493 | 386 | 409 | 300 |
 | demux.NumPorts=8 | 102.7 | 1.76 | 35 | 536 | 445 | 452 | 361 |

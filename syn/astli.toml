@@ -24,6 +24,13 @@ params = { Depth = 4 }
 
 [top.syn_tl_err_slv]
 
+[top.syn_tl_isolate]
+
+# Requests while isolated are denied.
+[top.syn_tl_isolate_term]
+top = "syn_tl_isolate"
+params = { Terminate = 1 }
+
 [top.syn_tl_demux_2]
 top = "syn_tl_demux"
 params = { NumPorts = 2 }

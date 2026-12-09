@@ -175,6 +175,7 @@ memory, a scratchpad, and TL-UL peripherals in a slow clock domain. See
 |---|---|
 | Fabric | `tl_xbar`, `tl_mux`, `tl_demux`, `tl_source_remap` |
 | Buffers | `tl_cut`, `tl_fifo`, `tl_cdc` |
+| Isolation | `tl_isolate` |
 | Width conversion | `tl_downsizer`, `tl_upsizer`, `tl_width_conv` |
 | Protocol adapters | `tl_fragmenter`, `tl_atomics`, `tl_hint_term`, `tl_uh_to_ul` |
 | Endpoints | `tl_to_mem`, `tl_err_slv` |

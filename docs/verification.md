@@ -27,7 +27,7 @@ hints from `Cfg.MaxSize`, `Cfg.Atomics`, `Cfg.AtomicSize` and `Cfg.Hints`.
 | Layer | File | What it does |
 |---|---|---|
 | Checker | `checks/tl_assert.sv` | Protocol checker with struct ports, for binding onto a DUT |
-| Bound checkers | `checks/bind/<module>_bind.sv` | Bind `tl_assert` onto every port of `tl_cut`, `tl_err_slv`, `tl_to_mem`, `tl_demux`, `tl_mux`, `tl_source_remap`, `tl_fifo`, `tl_cdc`, `tl_fragmenter`, `tl_atomics`, `tl_hint_term`, `tl_uh_to_ul`, `tl_downsizer`, `tl_upsizer` and `tl_width_conv` (array ports through `checks/tl_assert_ports.sv`) |
+| Bound checkers | `checks/bind/<module>_bind.sv` | Bind `tl_assert` onto every port of `tl_cut`, `tl_err_slv`, `tl_to_mem`, `tl_demux`, `tl_mux`, `tl_source_remap`, `tl_fifo`, `tl_cdc`, `tl_isolate`, `tl_fragmenter`, `tl_atomics`, `tl_hint_term`, `tl_uh_to_ul`, `tl_downsizer`, `tl_upsizer` and `tl_width_conv` (array ports through `checks/tl_assert_ports.sv`) |
 | DV package | `vip/tl_test_pkg.sv` | Beat classes, driver, random master and slave, monitor, scoreboard |
 | Memory model | `vip/tl_sim_mem.sv` | Memory slave for end-to-end data checks; several requests, optionally out of order |
 | TB interface | `vip/tl_if.sv` | `tl_if` interface for the class-based driver |
@@ -49,6 +49,9 @@ in a 3x3 `tl_xbar`. There is one file per module, so astli includes only the bin
 the design. Bound checkers keep `Fatal = 1`: a violation stops the simulation with the instance
 path and exit code 1. The testbenches still instantiate their own checkers at the DUT ports, with
 `Fatal = 0`, to count violations and run negative phases.
+
+On `tl_isolate`, the manager port's checker sees no responses while isolated, since the module
+ignores them then.
 
 ### Checker rules
 
@@ -124,7 +127,7 @@ use `NoAddrOverlap`. Without it, the scoreboard fails as soon as a cut sits in f
 astli.toml         package, `assert`, `checks` and `vip` features, build profiles; the workspace root
 include/tilelink/  typedef.svh, assign.svh, assertions.svh
 rtl/               tl_pkg.sv, tl_cut.sv, tl_err_slv.sv, tl_demux.sv, tl_mux.sv, tl_xbar.sv,
-                   tl_to_mem.sv, tl_source_remap.sv, tl_fifo.sv, tl_cdc.sv, tl_fragmenter.sv,
+                   tl_to_mem.sv, tl_source_remap.sv, tl_fifo.sv, tl_cdc.sv, tl_isolate.sv, tl_fragmenter.sv,
                    tl_atomics.sv, tl_hint_term.sv, tl_uh_to_ul.sv, tl_downsizer.sv, tl_upsizer.sv, tl_width_conv.sv,
                    tl_burst_lock.sv (burst tracking for the demux and mux)
 checks/            protocol checkers and binds (features `assert` and `checks`)
@@ -135,6 +138,7 @@ test/              the workspace member `tilelink-test`, not exported
     tl_bfm.sv        simple master for tb_tl_assert
     tl_burst_slave.sv  simple slave for tb_tl_assert, one request at a time
     tl_atomics_order_chk.sv  order of tl_atomics' messages at the slave, for tb_tl_atomics
+    tl_isolate_chk.sv  rules of tl_isolate at its ports, for tb_tl_isolate
     mem_model.sv     SRAM-style memory with random grants and latencies, for tb_tl_to_mem
     example_soc_master.sv  one master of example_soc with its scoreboard, for tb_example_soc
 examples/          the workspace member `tilelink-examples`, not exported
@@ -186,6 +190,7 @@ runs into `[test] timeout` in `test/astli.toml`. To let error phases run,
 | `tb_tl_source_remap` | `tl_source_remap` with 1, 3 and 8 IDs, on TL-UH and TL-UL (one point each), behind a 4-port `tl_mux` on an out-of-order memory: data correct per port, at most `NumIds` in flight and A stalls when all are taken. A second remapper on `tl_comb_slave` gets responses in the cycle of the first A beat, and (TL-UH) Put bursts acked before their last beat |
 | `tb_tl_fifo` | `tl_fifo` with depth 0, 1 and 4 (one point each) on a memory that holds two requests: data correct, each FIFO fills to exactly its depth, latency 1 per channel (0 for wires) |
 | `tb_tl_cdc` | `tl_cdc` with the manager clock at 3.1, 10.3 and 27 ns against 10 ns (one point each): data correct, checkers silent in both domains, no beat lost |
+| `tb_tl_isolate` | `tl_isolate` with and without `Terminate`, on TL-UH and TL-UL (one point each), with `isolate_i` raised and dropped at random, at times before `isolated_o` follows, and random bits on the manager port's inputs while isolated. On an out-of-order memory with a scoreboard: data correct, and a request denied exactly if taken while isolated, which only `Terminate` does. On `tl_comb_slave`: checkers silent, and (TL-UH) isolated only once a Put burst acked on its first beat is in. For both (`tl_isolate_chk`): isolated out of reset and only with nothing in flight on the manager port, its outputs zero then, no new message there while a change is pending, beats passed through in the same cycle otherwise, and each isolation within 200 cycles |
 | `tb_tl_fragmenter` | `tl_fragmenter` splitting 32-byte bursts to 4 and 8 bytes, and as wires (one point each). On an out-of-order memory: data correct, every message the right number of fragments. On a slave that denies 20% of responses, with every opcode, so large atomics are denied while the master stalls D: a response is denied or corrupt exactly if a fragment was. On `tl_comb_slave`: same-cycle responses and early Put acks. A 32-byte Get, Put and Intent each take `2**(5 - MaxSize)` fragments and one response; a 32-byte atomic gets 8 denied, corrupt beats and never reaches the slave |
 | `tb_tl_atomics` | `tl_atomics` on 4- and 8-byte buses, with and without bursts, with atomics up to a bus word or up to half of one, so the ALU takes one of two slices (one point each), in front of an out-of-order memory: bursts pass through, atomics larger than a beat come back denied; random traffic with every opcode and parameter, every atomic's old value and effect checked by the scoreboard, no atomic at the memory (its checkers take `tl_atomics_cfg(Cfg)`), and Intents reach it. At the memory (`tl_atomics_order_chk`), no Put in flight when an atomic's Get is sent and no overlapping Put before its Put is answered, while other traffic passes. A third adapter with overlapping addresses and no scoreboard: the same order check, and overlapping Puts must wait. Breaking the overlap compare or the Put drain fails every point. Behind a second adapter, `tl_err_slv`: everything denied, and no Put after a denied Get. Directed: signed and unsigned MIN/MAX, and an add that must not carry across byte lanes |
 | `tb_tl_to_mem` | `tl_to_mem` on `mem_model`, on TL-UH (bursts up to exactly `MaxSize`) and TL-UL: data correct for all opcodes of the level, atomics done on the memory and those larger than a bus word denied, credit and descriptor limits reached, one beat per cycle with an ideal memory |
@@ -210,7 +215,12 @@ when all IDs are taken, not holding the ID during an A burst, freeing it on the 
 freeing it before taking it in the same cycle, reading the table for a response that arrives with
 its request, or ignoring the ID when reading the table each fails. `tb_tl_fifo`: wires on D, one
 entry too many on A, or a D FIFO that drops beats each fails. `tb_tl_cdc`: clocking either side of
-a FIFO from the wrong domain, or a D FIFO that drops beats, each fails. `tb_tl_fragmenter`: not
+a FIFO from the wrong domain, or a D FIFO that drops beats, each fails. `tb_tl_isolate`: isolating
+without waiting for messages in flight, an A burst or a D burst, a counter too narrow for one
+message per source, counting every A beat, cutting an A burst, letting new messages through or
+taking them while a change is pending, not zeroing the manager port, passing its response
+through while isolated, leaving reset not isolated, or (`Terminate`) not sending requests to the
+error slave each fails. `tb_tl_fragmenter`: not
 waiting for the previous fragment or for earlier requests, a missing address offset, not restoring
 the response size, not merging acks, dropping an earlier fragment's denial, a Get's `denied`
 changing mid-burst, treating D as the split message's before its first fragment may go, or
