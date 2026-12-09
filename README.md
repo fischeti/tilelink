@@ -229,12 +229,13 @@ sim = { dependencies = ["tilelink/checks", "tilelink/vip"] }
 
 <!-- x-release-please-end -->
 
-Note that a package's own `[features]` are enabled by default when working inside that package, so
-pass `--no-features` when generating file lists for synthesis.
+A package's own runs turn on only its `default` features, and `[test] features` turns features on
+for its tests alone, so naming `sim` there keeps the checks and the VIP out of every other top, such
+as one for synthesis.
 
 ## Development
 
-Requires `astli` >= 0.7, Verilator >= 5.050, and `just`.
+Requires `astli` >= 0.8, Verilator >= 5.050, and `just`.
 
 ```sh
 just lint         # format check, lint, and compile check for all test targets

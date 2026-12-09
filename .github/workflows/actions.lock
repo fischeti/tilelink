@@ -6,7 +6,7 @@ workflows:
     '.github/workflows/ci.yml':
         - 'actions/checkout@v7.0.1'
         - 'extractions/setup-just@v4.0.0'
-        - 'fischeti/astli-action@v0.7.0'
+        - 'fischeti/astli-action@v0.8.1'
         - 'j178/prek-action@v3.1.2'
         - 'veryl-lang/setup-verilator@v2.1.0'
     '.github/workflows/release.yml':
@@ -34,9 +34,9 @@ dependencies:
         repo_id: 258510356
         uses:
             - 'extractions/setup-crate@0551596312d4008a6dfbc4d3c38fa20eaef46d2d'
-    'fischeti/astli-action@v0.7.0':
-        ref: 'v0.7.0'
-        commit: 'sha1-e04bc12986c37ffa84ddea1c1bad7674a4ef727e'
+    'fischeti/astli-action@v0.8.1':
+        ref: 'v0.8.1'
+        commit: 'sha1-434171c7ff08b0135adda5fbabbce11b8e0f5d58'
         owner_id: 17791096
         repo_id: 1433624769
         uses:

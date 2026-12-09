@@ -25,7 +25,7 @@ deny = ["suspicious", "lowrisc", "restriction"]
 allow = ["explicit-begin", "forbid-async-reset"]
 
 [dependencies]
-chlotzli = { git = "https://github.com/fischeti/chlotzli.git", version = "0.1.0" }
+chlotzli = { git = "https://github.com/fischeti/chlotzli.git", version = "0.1.1" }
 
 # A default time unit for the modules without one. `chl_tb_clk_rst` declares its own, and Verilator
 # warns about every module without one next to it (TIMESCALEMOD).

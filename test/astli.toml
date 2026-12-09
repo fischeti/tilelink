@@ -8,7 +8,7 @@ name = "tilelink-test"
 [dependencies]
 tilelink = { path = "..", features = ["checks", "vip"] }
 # `chl_tb_clk_rst`.
-chlotzli = { git = "https://github.com/fischeti/chlotzli.git", version = "0.1.0", features = ["vip"] }
+chlotzli = { git = "https://github.com/fischeti/chlotzli.git", version = "0.1.1", features = ["vip"] }
 # `example_soc`, for tb_example_soc.
 tilelink-examples = { path = "../examples" }
 

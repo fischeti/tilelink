@@ -36,7 +36,7 @@ jobs:
       # Installs the astli release of the action's version; keep it in step with the one used
       # locally. The build cache skips each test point nothing it reads changed in and recompiles
       # the rest through ccache; pushes save it, pull requests only restore it.
-      - uses: fischeti/astli-action@v0.7.0
+      - uses: fischeti/astli-action@v0.8.1
         with:
           build-cache: true
       - uses: extractions/setup-just@v4.0.0
