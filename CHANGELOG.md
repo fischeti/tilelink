@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.2.0](https://github.com/fischeti/tilelink/compare/v0.1.0...v0.2.0) (2026-12-09)
+
+
+### ⚠ BREAKING CHANGES
+
+* the `TL_ASSERT_NO_BIND` define is gone. Enable the `assert` feature instead of `checks` to get `tl_assert` without the binds.
+
+### Features
+
+* add `tl_isolate` to cut a slave off the bus, e.g. while it is reset or powered down ([066c6c2](https://github.com/fischeti/tilelink/commit/066c6c2fbc01c28286a6cf5fab90b94b2eab2ac3))
+* add an `assert` feature for `tl_assert` without the binds ([31e733b](https://github.com/fischeti/tilelink/commit/31e733b9e0f9cfcf677bb6bb1ac448b0022ef0ab))
+* **vip:** let `tl_rand_master` spread its window over several regions ([4d96821](https://github.com/fischeti/tilelink/commit/4d96821759f2bd2fb2333e3248dcae4ac16526e7))
+* **vip:** name the request in `tl_scoreboard` errors ([2801b80](https://github.com/fischeti/tilelink/commit/2801b8013edaf45b08b5820d484a43be9e57fe87))
+
+
+### Bug Fixes
+
+* no Verilator UNOPTFLAT warning from `tl_mux` and `tl_atomics` before a same-cycle slave ([d548b90](https://github.com/fischeti/tilelink/commit/d548b9030c9237d5365a4d43955ae9003d31e762))
+* **syn:** time each clock's ports only by that clock ([7298d28](https://github.com/fischeti/tilelink/commit/7298d28bd6a079d17a375e89e77a96c03f5f0140))
+
 ## 0.1.0 (2026-11-29)
 
 
