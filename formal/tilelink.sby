@@ -1,0 +1,61 @@
+# Copyright 2026 Tim Fischer
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
+# Proofs for `just formal`: one task per harness, configuration and kind of proof, which its last
+# tag names. `seq` proves a harness with PDR, which finds the inductive invariants itself; `bmc`
+# checks a configuration too large for PDR for a bounded number of cycles; `cov` reaches every
+# cover point of one. `uh` and `ul` name the link of `tl_fv_pkg::fv_cfg`. Run it from
+# the repository root, as the recipe does: it writes `build/formal/formal.f` there, the file list
+# of every harness.
+
+[tasks]
+cut_c0_uh          cut     seq
+cut_c1_uh          cut     seq
+cut_c2_uh_bmc      cut     bmc
+cut_c1_ul          cut     seq
+cut_c2_uh_cov      cut     cov
+fifo_a0d0_uh       fifo    seq
+fifo_a1d2_uh       fifo    seq
+fifo_a3d1_uh       fifo    seq
+fifo_a2d2_ul       fifo    seq
+fifo_a3d2_uh_cov   fifo    cov
+err_slv_uh         err_slv seq
+err_slv_ul         err_slv seq
+err_slv_uh_cov     err_slv cov
+
+[options]
+seq: mode prove
+bmc: mode bmc
+bmc: depth 12
+cov: mode cover
+cov: depth 16
+
+[engines]
+seq: abc pdr
+bmc: smtbmc bitwuzla
+cov: smtbmc bitwuzla
+
+[script]
+cut_c0_uh:        read_slang -f formal.f --top fv_tl_cut -G NumCuts=0 -G Bursts=1
+cut_c1_uh:        read_slang -f formal.f --top fv_tl_cut -G NumCuts=1 -G Bursts=1
+cut_c2_uh_bmc:    read_slang -f formal.f --top fv_tl_cut -G NumCuts=2 -G Bursts=1
+cut_c1_ul:        read_slang -f formal.f --top fv_tl_cut -G NumCuts=1 -G Bursts=0
+cut_c2_uh_cov:    read_slang -f formal.f --top fv_tl_cut -G NumCuts=2 -G Bursts=1
+fifo_a0d0_uh:     read_slang -f formal.f --top fv_tl_fifo -G ADepth=0 -G DDepth=0 -G Bursts=1
+fifo_a1d2_uh:     read_slang -f formal.f --top fv_tl_fifo -G ADepth=1 -G DDepth=2 -G Bursts=1
+fifo_a3d1_uh:     read_slang -f formal.f --top fv_tl_fifo -G ADepth=3 -G DDepth=1 -G Bursts=1
+fifo_a2d2_ul:     read_slang -f formal.f --top fv_tl_fifo -G ADepth=2 -G DDepth=2 -G Bursts=0
+fifo_a3d2_uh_cov: read_slang -f formal.f --top fv_tl_fifo -G ADepth=3 -G DDepth=2 -G Bursts=1
+err_slv_uh:       read_slang -f formal.f --top fv_tl_err_slv -G Bursts=1
+err_slv_ul:       read_slang -f formal.f --top fv_tl_err_slv -G Bursts=0
+err_slv_uh_cov:   read_slang -f formal.f --top fv_tl_err_slv -G Bursts=1
+prep
+# An out-of-range read of a memory, such as a FIFO's ring at a pointer it never reaches, leaves an
+# undriven net, which would become a free input without a name; sby's trace conversion then fails
+# on a counterexample. Tie such nets off: the ports stay free.
+memory_map
+opt_clean
+setundef -undriven -zero
+
+[files]
+build/formal/formal.f

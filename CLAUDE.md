@@ -10,6 +10,8 @@ verification before changing either.
 - `just test [filter]`: build and run the test points, e.g. `just test xbar`.
 - `just fmt`: format everything. Don't align code by hand.
 - `just syn [filter]`: synthesize onto ASAP7 and print area and timing; see `docs/synthesis.md`.
+- `just formal [filter]`: the proofs in `formal/`, with OSS CAD Suite's `sby`; see
+  `docs/verification.md`.
 - Read exit codes directly (`cmd > log; echo $?`). A pipe into `tail` hides a failure.
 - A new or changed testbench may loop without advancing time, which `MaxCycles` does not catch.
   Run it under a time and memory limit first.

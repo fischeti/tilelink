@@ -25,6 +25,36 @@ test filter="" *args:
 clean:
     astli clean
 
+# Prove the harnesses in `formal/`: every task of `formal/tilelink.sby`, or those whose names hold
+# `filter`, as in `just formal cut`. Needs OSS CAD Suite's `sby` on the path or in `SBY`. Work
+# directories, with a trace for every failure, go to `build/formal/`.
+formal filter="":
+    #!/usr/bin/env bash
+    set -uo pipefail
+    out=build/formal
+    sby="${SBY:-sby}"
+    mkdir -p "$out"
+    if ! command -v "$sby" > /dev/null; then
+      echo "error: no sby at '$sby'; put OSS CAD Suite's bin/ on the path or set SBY" >&2
+      exit 1
+    fi
+    # Every harness, `formal/fv_tl_<name>.sv`, is a top.
+    tops=$(for f in formal/fv_tl_*.sv; do basename "$f" .sv; done | sed 's/^/--top /')
+    astli files -q -p tilelink-formal $tops > "$out/formal.f" || exit 1
+    tasks=$(sed -n '/^\[tasks\]/,/^\[/{/^[a-z]/s/ .*//p;}' formal/tilelink.sby | grep -F -- "{{filter}}")
+    if [ -z "$tasks" ]; then echo "no task matches '{{filter}}'"; exit 1; fi
+    for task in $tasks; do rm -rf "$out/tilelink_$task"; done
+    "$sby" -f -j "$(sysctl -n hw.ncpu 2> /dev/null || nproc)" --prefix "$out/tilelink" formal/tilelink.sby $tasks > "$out/sby.log" 2>&1
+    rc=0
+    for task in $tasks; do
+      dir="$out/tilelink_$task"
+      if [ ! -f "$dir/status" ]; then echo "ERROR  $task (not run, see $out/sby.log)"; rc=1; continue; fi
+      status=$(cut -d' ' -f1 "$dir/status")
+      if [ "$status" = PASS ]; then echo "ok    $task"; else echo "$status  $task (see $dir/logfile.txt)"; rc=1; fi
+    done
+    if [ "$rc" -eq 0 ]; then echo "=== formal: PASS ==="; else echo "=== formal: FAIL ==="; fi
+    exit $rc
+
 # Synthesize every point onto ASAP7, or those whose name holds `filter`: `just syn xbar`. See
 # docs/synthesis.md for the tools it needs.
 syn filter="":

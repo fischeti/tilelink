@@ -20,13 +20,14 @@ hints from `Cfg.MaxSize`, `Cfg.Atomics`, `Cfg.AtomicSize` and `Cfg.Hints`.
 - **Testbenches decide pass/fail.** Each check is an immediate `assert ... else $error(...)`, so the
   first failing one stops the run with exit 1; `$finish` ends a passing run. `astli test` only builds
   and runs.
-- **Formal is deferred**, since no formal tool is installed.
+- **Formal proofs** cover small configurations with SymbiYosys, yosys-slang and PDR, against the
+  same `tl_assert` (`just formal`, see [Formal](#formal)).
 
 ## Components
 
 | Layer | File | What it does |
 |---|---|---|
-| Checker | `checks/tl_assert.sv` | Protocol checker with struct ports, for binding onto a DUT |
+| Checker | `checks/tl_assert.sv` | Protocol checker with struct ports, for binding onto a DUT; in a proof, it assumes one side's rules |
 | Bound checkers | `checks/bind/<module>_bind.sv` | Bind `tl_assert` onto every port of `tl_cut`, `tl_err_slv`, `tl_to_mem`, `tl_demux`, `tl_mux`, `tl_source_remap`, `tl_fifo`, `tl_cdc`, `tl_isolate`, `tl_fragmenter`, `tl_atomics`, `tl_hint_term`, `tl_uh_to_ul`, `tl_downsizer`, `tl_upsizer` and `tl_width_conv` (array ports through `checks/tl_assert_ports.sv`) |
 | DV package | `vip/tl_test_pkg.sv` | Beat classes, driver, random master and slave, monitor, scoreboard |
 | Memory model | `vip/tl_sim_mem.sv` | Memory slave for end-to-end data checks; several requests, optionally out of order |
@@ -58,6 +59,10 @@ ignores them then.
 Handshake: unlike AXI, a sender may drop `valid` or change a beat before it is accepted (spec §4.1).
 The only stability rule is that control fields stay constant during a burst (`a_burst_const`,
 `d_burst_const`).
+
+Every rule is a boolean expression checked at each rising edge, which Verilator and yosys-slang both
+take. The rules of the A channel and the sources are the master's, those of the D channel the
+slave's. `AssumeMst` and `AssumeSlv` turn one side's rules into assumptions for a proof.
 
 A channel:
 - opcode legal, atomics and `Intent` only on a link with `Cfg.Atomics` and `Cfg.Hints`; size at
@@ -106,6 +111,45 @@ Requests from different sources are not ordered, so a read that overlaps a write
 return either value. The scoreboard applies writes when the request is accepted, so memory tests
 use `NoAddrOverlap`. Without it, the scoreboard fails as soon as a cut sits in front of the memory.
 
+## Formal
+
+`just formal [filter]` proves the harnesses in `formal/` with SymbiYosys (OSS CAD Suite: `sby`,
+yosys with yosys-slang, `abc pdr`). Each task of `formal/tilelink.sby` is one harness and
+configuration; `seq` tasks prove every assertion in every reachable state with PDR, `bmc` tasks
+check a configuration too large for PDR for a bounded number of cycles, and `cov` tasks reach every
+cover point with bitwuzla. Work directories, with a trace for each failure, go to
+`build/formal/`.
+
+A harness `formal/fv_tl_<module>.sv` drives the DUT's ports from free inputs. A `tl_assert` on the
+subordinate port assumes the master's rules and checks the DUT's responses; one on the manager port
+assumes the slave's rules and checks the DUT's requests. The links are those of `tl_fv_pkg::fv_cfg`:
+a 2-byte bus, 6-bit addresses and 4 sources unless `DataWidth` and `MstWidth` say otherwise, and
+TL-UH with atomics, hints and bursts up to 4 beats (`uh`) or TL-UL (`ul`). The modules so far only
+move data, so a narrow bus loses nothing; it halves the proof time against a 4-byte one.
+`tl_fv_in_order` checks a channel that passes beats in order: it follows the beat whose number,
+modulo more than the channel holds, is a free input that stays fixed, so the proof covers every
+beat. It also checks that the channel takes and offers beats when it should, since the other
+properties hold for a channel that never moves.
+
+yosys-slang reads boolean concurrent assertions, assumptions and covers, immediate assertions in
+`always_ff` and `always_comb`, and hierarchical references; not `|->`, `|=>` or sequences, and not
+`initial` loops. The formal member takes tilelink with `assert`, not `checks`: yosys-slang cannot
+elaborate the binds.
+
+| Harness | Proves |
+|---|---|
+| `fv_tl_cut` | 0 and 1 stages on TL-UH, 1 on TL-UL, and 2 on TL-UH for 12 cycles: protocol on both ports; on each channel beats unchanged and in order, at most two per stage in flight; one stage ready exactly while it holds fewer than two and valid exactly while it holds any, a chain ready while empty and valid while full. Covers: each channel full, a burst on each |
+| `fv_tl_fifo` | Depths 0/0, 1/2, 3/1 on TL-UH and 2/2 on TL-UL: protocol on both ports; on each channel beats unchanged and in order, at most the depth in flight; ready exactly while there is room and valid exactly while a beat is held, valid and ready passed through at depth 0. Covers: each channel full, a burst on each |
+| `fv_tl_err_slv` | TL-UH and TL-UL: protocol on its port; every D beat denied with zero data; `d_valid` high exactly while a request is fully in and not yet answered, and `a_ready` exactly while not answering. Covers: a denied data burst, a Put burst answered, requests back to back |
+
+These were checked by breaking the DUT. `fv_tl_cut`: taking D beats whatever the master's `d_ready`,
+or passing A's beat or valid around the stage, each fails; a flipped D data bit fails only
+`tl_fv_in_order`, since the protocol rules do not see data. Feeding the second stage's A beats from
+the port fails the bounded check of two stages, and an A channel that never takes a beat fails only
+the progress check. `fv_tl_fifo`: a D FIFO that ignores `d_ready`, or an A FIFO that flushes, each
+fails. `fv_tl_err_slv`: clearing `denied` or `corrupt`, one D beat too few, one A beat too many, or
+`a_ready` always high each fails.
+
 ## Verilator notes
 
 - Flags: `--binary --timing --assert`.
@@ -144,6 +188,7 @@ test/              the workspace member `tilelink-test`, not exported
 examples/          the workspace member `tilelink-examples`, not exported
   rtl/             example_soc, an interconnect of every module, and its package
 syn/               the workspace member `tilelink-syn`, the flow of synthesis.md
+formal/            the workspace member `tilelink-formal`: proof harnesses and `tilelink.sby`
   rtl/             the synthesis wrappers, syn_tl_<module>.sv
 ```
 
@@ -155,6 +200,7 @@ just test xbar               # the points whose name holds `xbar`
 just test xbar --seeds 8     # each under 8 random seeds
 just lint                    # astli fmt --check, lint, check of every point
 just fmt                     # astli fmt
+just formal                  # every proof; `just formal cut` those whose name holds `cut`
 astli test --workspace --list  # the points
 astli test --workspace --exact 'tb_tl_xbar[Level=UL]' --seed 7 --nocapture  # one run, with its output
 ```
@@ -258,7 +304,8 @@ fails a bound checker, and a scratchpad link that allows 32-byte messages stops 
 - Check `param` values in `tl_assert`.
 - Functional coverage, e.g. counters in the monitor.
 - X checks: run with `--x-assign unique --x-initial unique`.
-- Formal checks of the pure SVA rules.
+- Formal harnesses for the other modules.
+- `tb_tl_assert` has no phase for `d_size_corresponds`: a checker without it still passes.
 
 ## References
 

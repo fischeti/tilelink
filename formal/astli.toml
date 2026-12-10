@@ -1,0 +1,10 @@
+# Copyright 2026 Tim Fischer
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
+# The proof harnesses for `just formal`, see docs/verification.md. tilelink comes in as a dependent
+# gets it, with `tl_assert` but without the binds, which yosys-slang cannot elaborate.
+[package]
+name = "tilelink-formal"
+
+[dependencies]
+tilelink = { path = "..", features = ["assert"] }
