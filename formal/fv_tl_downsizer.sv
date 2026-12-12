@@ -13,6 +13,8 @@
 // message's address and size make active, which the harness takes from the request on A.
 // The covers show a wide Put and Get burst, a message smaller than the narrow bus at a nonzero
 // slice, and a wide beat corrupt by an earlier narrow beat.
+//
+// With `Conv`, the DUT is a `tl_width_conv` with its own manager config, `tl_width_conv_cfg`.
 
 `include "tilelink/typedef.svh"
 `include "chlotzli/assertions.svh"
@@ -23,8 +25,10 @@ module fv_tl_downsizer #(
   parameter  int unsigned DataWidth    = 4,
   parameter  int unsigned MstDataWidth = 2,
   parameter  int unsigned MstWidth     = 2,
+  parameter  bit          Conv         = 1'b0,
   localparam tl_pkg::tl_cfg_t Cfg       = tl_fv_pkg::fv_cfg(Bursts, MstWidth, DataWidth),
-  localparam tl_pkg::tl_cfg_t MstCfg    = tl_pkg::tl_downsizer_cfg(Cfg, MstDataWidth),
+  localparam tl_pkg::tl_cfg_t MstCfg    = Conv ? tl_pkg::tl_width_conv_cfg(Cfg, MstDataWidth) :
+                                          tl_pkg::tl_downsizer_cfg(Cfg, MstDataWidth),
   localparam type             slv_req_t = `TL_REQ_T(Cfg),
   localparam type             slv_rsp_t = `TL_RSP_T(Cfg),
   localparam type             mst_req_t = `TL_REQ_T(MstCfg),
@@ -51,17 +55,31 @@ module fv_tl_downsizer #(
   slv_rsp_t slv_rsp;
   mst_req_t mst_req;
 
-  tl_downsizer #(
-    .Cfg         (Cfg),
-    .MstDataWidth(MstDataWidth)
-  ) i_dut (
-    .clk_i    (clk_i),
-    .rst_ni   (rst_ni),
-    .slv_req_i(slv_req_i),
-    .slv_rsp_o(slv_rsp),
-    .mst_req_o(mst_req),
-    .mst_rsp_i(mst_rsp_i)
-  );
+  if (Conv) begin : gen_conv
+    tl_width_conv #(
+      .Cfg         (Cfg),
+      .MstDataWidth(MstDataWidth)
+    ) i_dut (
+      .clk_i    (clk_i),
+      .rst_ni   (rst_ni),
+      .slv_req_i(slv_req_i),
+      .slv_rsp_o(slv_rsp),
+      .mst_req_o(mst_req),
+      .mst_rsp_i(mst_rsp_i)
+    );
+  end else begin : gen_downsizer
+    tl_downsizer #(
+      .Cfg         (Cfg),
+      .MstDataWidth(MstDataWidth)
+    ) i_dut (
+      .clk_i    (clk_i),
+      .rst_ni   (rst_ni),
+      .slv_req_i(slv_req_i),
+      .slv_rsp_o(slv_rsp),
+      .mst_req_o(mst_req),
+      .mst_rsp_i(mst_rsp_i)
+    );
+  end
 
   `CHL_ASSUME_RESET_FIRST()
 

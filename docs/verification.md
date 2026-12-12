@@ -148,6 +148,7 @@ elaborate the binds.
 | `fv_tl_xbar` | 2x2 on TL-UH and TL-UL, 1x2, 2x1 and 3x3 on TL-UH, with three address regions and an unmapped one, and free default ports held after reset: protocol on every port, the manager ports' with `MstCfg`. An A beat is taken on a manager port only with its subordinate port's, unchanged but for the port index in its source, and only on the port its address or the default maps it to; one that maps to a port is taken there. A D beat taken on a manager port is taken in the same cycle on the port in its source, unchanged but for it; any other is denied. Covers: each subordinate port reaching each manager port, an unmapped request denied and one sent to the default port, two ports competing for one manager port |
 | `fv_tl_cdc` | Depths 2 and 4 on TL-UH, 3 sync stages, and TL-UL, with two free clocks (`multiclock on`), so every ratio and phase, and one reset for both domains. Proved without protocol checkers: on each channel beats leave unchanged and in order, none that did not come in, valid only with one to send, at most `Depth` held. Checked for 24 (TL-UH) and 32 (TL-UL) steps of the global clock, with `tl_assert` in each domain: protocol on both ports. Covers: each channel full, a burst on each |
 | `fv_tl_burst_lock` | 2- and 1-byte buses on TL-UH, and TL-UL, one lock on each channel of a link that keeps to the protocol, with free selects: busy exactly while the checker counts a burst in progress, holding the select of the burst's first beat; without bursts never busy, the select passed through. Covers: a burst on each channel held while the select changes |
+| `fv_tl_downsizer`, `fv_tl_upsizer` with `Conv` | `tl_width_conv` in the DUT's place, with `tl_width_conv_cfg` on the manager port: 4 to 2 and 4 to 1 bytes on TL-UH and 4 to 2 on TL-UL through the downsizer harness; 2 to 4 on TL-UH and TL-UL and 2 to 2 through the upsizer harness. The same checks as for the bare modules |
 | `fv_tl_err_slv` | TL-UH and TL-UL: protocol on its port; every D beat denied with zero data; `d_valid` high exactly while a request is fully in and not yet answered, and `a_ready` exactly while not answering. Covers: a denied data burst, a Put burst answered, requests back to back |
 | `fv_tl_demux` | 2 and 3 ports on TL-UH, 3 on TL-UL: protocol on every port, with any select below `NumPorts` on a first A beat. A beats go to the port of the select, held from a burst's first beat, and take its `a_ready`; a D beat is taken from a port exactly when the subordinate port takes it, unchanged, from one port at a time; D is offered exactly while a port offers it, during a D burst only from its port. Covers: a select changed mid-burst, every port offering D, a D burst held while another port waits |
 | `fv_tl_mux` | 1, 2 and 3 ports on TL-UH, 3 on TL-UL, 2 sources per port: protocol on every port, the manager port's with `MstCfg`. An A beat is taken on the manager port exactly when on one subordinate port, unchanged but for the port index in the upper source bits; A is offered exactly while a port offers it, during an A burst only from its port. Each D beat goes to the port in its upper source bits, with them removed, and takes that port's `d_ready`. Covers: every port offering A, an A burst held while another port waits, a response to each port |
@@ -183,7 +184,9 @@ other. `fv_tl_xbar`: each breakage `tb_tl_xbar` lists fails, as do ignoring the 
 using the default port without its enable. `fv_tl_cdc`: each breakage `tb_tl_cdc` lists fails,
 clocking each of the four FIFO sides from the wrong domain. `fv_tl_burst_lock`: taking the select on
 every beat, a burst one beat too long, ignoring whether the message has data, busy from the next
-state, or counting without a handshake each fails.
+state, or counting without a handshake each fails. `tl_width_conv`: passing the narrow width to its
+upsizer fails the proof; branching on the wrong side, or the downsizer's config for an upsizer,
+fails elaboration. The upsizer's config for a downsizer is the same config.
 
 ## Verilator notes
 
@@ -340,7 +343,7 @@ fails a bound checker, and a scratchpad link that allows 32-byte messages stops 
 - Check `param` values in `tl_assert`.
 - Functional coverage, e.g. counters in the monitor.
 - X checks: run with `--x-assign unique --x-initial unique`.
-- Formal harnesses for the other modules.
+- No harness proves `tl_uh_to_ul` itself, only its three stages; `tb_tl_uh_to_ul` tests the chain.
 - `fv_tl_atomics` does not prove the order at the slave, which `tl_atomics_order_chk` checks in
   `tb_tl_atomics`: no write to an atomic's bytes between its Get and its Put.
 - `fv_tl_to_mem` checks reads and writes on TL-UH for 12 cycles only: neither PDR nor rIC3 proves

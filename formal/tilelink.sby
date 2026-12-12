@@ -94,6 +94,12 @@ lock_w2_uh         lock    seq
 lock_w1_uh         lock    seq
 lock_w2_ul         lock    seq
 lock_w2_uh_cov     lock    cov
+conv_4to2_uh       conv    seq
+conv_4to1_uh       conv    seq
+conv_4to2_ul       conv    seq
+conv_2to4_uh       conv    seq
+conv_2to4_ul       conv    seq
+conv_2to2_uh       conv    seq
 
 [options]
 seq: mode prove
@@ -199,6 +205,12 @@ lock_w2_uh:       read_slang -f formal.f --top fv_tl_burst_lock -G DataWidth=2 -
 lock_w1_uh:       read_slang -f formal.f --top fv_tl_burst_lock -G DataWidth=1 -G Bursts=1
 lock_w2_ul:       read_slang -f formal.f --top fv_tl_burst_lock -G DataWidth=2 -G Bursts=0
 lock_w2_uh_cov:   read_slang -f formal.f --top fv_tl_burst_lock -G DataWidth=2 -G Bursts=1
+conv_4to2_uh:     read_slang -f formal.f --top fv_tl_downsizer -G DataWidth=4 -G MstDataWidth=2 -G Conv=1
+conv_4to1_uh:     read_slang -f formal.f --top fv_tl_downsizer -G DataWidth=4 -G MstDataWidth=1 -G Conv=1
+conv_4to2_ul:     read_slang -f formal.f --top fv_tl_downsizer -G DataWidth=4 -G MstDataWidth=2 -G Bursts=0 -G Conv=1
+conv_2to4_uh:     read_slang -f formal.f --top fv_tl_upsizer -G DataWidth=2 -G MstDataWidth=4 -G Conv=1
+conv_2to4_ul:     read_slang -f formal.f --top fv_tl_upsizer -G DataWidth=2 -G MstDataWidth=4 -G Bursts=0 -G Conv=1
+conv_2to2_uh:     read_slang -f formal.f --top fv_tl_upsizer -G DataWidth=2 -G MstDataWidth=2 -G Conv=1
 prep
 # An out-of-range read of a memory, such as a FIFO's ring at a pointer it never reaches, leaves an
 # undriven net, which would become a free input without a name; sby's trace conversion then fails
