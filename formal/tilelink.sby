@@ -90,6 +90,10 @@ cdc_d2_ul          cdc     ric3
 cdc_d2_uh_bmc      cdc     bmc
 cdc_d2_ul_bmc      cdc     bmc
 cdc_d2_uh_cov      cdc     cov
+lock_w2_uh         lock    seq
+lock_w1_uh         lock    seq
+lock_w2_ul         lock    seq
+lock_w2_uh_cov     lock    cov
 
 [options]
 seq: mode prove
@@ -191,6 +195,10 @@ cdc_d2_ul:        read_slang -f formal.f --top fv_tl_cdc -G Depth=2 -G Bursts=0 
 cdc_d2_uh_bmc:    read_slang -f formal.f --top fv_tl_cdc -G Depth=2 -G Bursts=1
 cdc_d2_ul_bmc:    read_slang -f formal.f --top fv_tl_cdc -G Depth=2 -G Bursts=0
 cdc_d2_uh_cov:    read_slang -f formal.f --top fv_tl_cdc -G Depth=2 -G Bursts=1
+lock_w2_uh:       read_slang -f formal.f --top fv_tl_burst_lock -G DataWidth=2 -G Bursts=1
+lock_w1_uh:       read_slang -f formal.f --top fv_tl_burst_lock -G DataWidth=1 -G Bursts=1
+lock_w2_ul:       read_slang -f formal.f --top fv_tl_burst_lock -G DataWidth=2 -G Bursts=0
+lock_w2_uh_cov:   read_slang -f formal.f --top fv_tl_burst_lock -G DataWidth=2 -G Bursts=1
 prep
 # An out-of-range read of a memory, such as a FIFO's ring at a pointer it never reaches, leaves an
 # undriven net, which would become a free input without a name; sby's trace conversion then fails
