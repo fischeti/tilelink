@@ -33,6 +33,15 @@ remap_n3_uh        remap   seq
 remap_n4_uh        remap   seq
 remap_n3_ul        remap   seq
 remap_n3_uh_cov    remap   cov
+demux_p2_uh        demux   seq
+demux_p3_uh        demux   seq
+demux_p3_ul        demux   seq
+demux_p3_uh_cov    demux   cov
+mux_p1_uh          mux     seq
+mux_p2_uh          mux     seq
+mux_p3_uh          mux     seq
+mux_p3_ul          mux     seq
+mux_p3_uh_cov      mux     cov
 
 [options]
 seq: mode prove
@@ -71,6 +80,15 @@ remap_n3_uh:      read_slang -f formal.f --top fv_tl_source_remap -G NumIds=3 -G
 remap_n4_uh:      read_slang -f formal.f --top fv_tl_source_remap -G NumIds=4 -G Bursts=1
 remap_n3_ul:      read_slang -f formal.f --top fv_tl_source_remap -G NumIds=3 -G Bursts=0
 remap_n3_uh_cov:  read_slang -f formal.f --top fv_tl_source_remap -G NumIds=3 -G Bursts=1
+demux_p2_uh:      read_slang -f formal.f --top fv_tl_demux -G NumPorts=2 -G Bursts=1
+demux_p3_uh:      read_slang -f formal.f --top fv_tl_demux -G NumPorts=3 -G Bursts=1
+demux_p3_ul:      read_slang -f formal.f --top fv_tl_demux -G NumPorts=3 -G Bursts=0
+demux_p3_uh_cov:  read_slang -f formal.f --top fv_tl_demux -G NumPorts=3 -G Bursts=1
+mux_p1_uh:        read_slang -f formal.f --top fv_tl_mux -G NumPorts=1 -G Bursts=1
+mux_p2_uh:        read_slang -f formal.f --top fv_tl_mux -G NumPorts=2 -G Bursts=1
+mux_p3_uh:        read_slang -f formal.f --top fv_tl_mux -G NumPorts=3 -G Bursts=1
+mux_p3_ul:        read_slang -f formal.f --top fv_tl_mux -G NumPorts=3 -G Bursts=0
+mux_p3_uh_cov:    read_slang -f formal.f --top fv_tl_mux -G NumPorts=3 -G Bursts=1
 prep
 # An out-of-range read of a memory, such as a FIFO's ring at a pointer it never reaches, leaves an
 # undriven net, which would become a free input without a name; sby's trace conversion then fails
