@@ -76,6 +76,13 @@ mem_o2_ul_if       mem     seq
 mem_o2_ul_rd       mem     seq
 mem_o2_ul_wr       mem     ric3
 mem_o2_uh_cov      mem     cov
+xbar_2x2_uh        xbar    seq
+xbar_2x2_ul        xbar    seq
+xbar_1x2_uh        xbar    seq
+xbar_2x1_uh        xbar    seq
+xbar_3x3_uh        xbar    seq
+xbar_2x2_uh_cov    xbar    cov
+xbar_3x3_uh_cov    xbar    cov
 
 [options]
 seq: mode prove
@@ -159,6 +166,13 @@ mem_o2_ul_if:     read_slang -f formal.f --top fv_tl_to_mem -G MaxOutstanding=2 
 mem_o2_ul_rd:     read_slang -f formal.f --top fv_tl_to_mem -G MaxOutstanding=2 -G Bursts=0 -G DataWidth=1 -G Part=1
 mem_o2_ul_wr:     read_slang -f formal.f --top fv_tl_to_mem -G MaxOutstanding=2 -G Bursts=0 -G DataWidth=1 -G Part=2
 mem_o2_uh_cov:    read_slang -f formal.f --top fv_tl_to_mem -G MaxOutstanding=2 -G Bursts=1 -G DataWidth=1
+xbar_2x2_uh:      read_slang -f formal.f --top fv_tl_xbar -G NumSlvPorts=2 -G NumMstPorts=2 -G Bursts=1
+xbar_2x2_ul:      read_slang -f formal.f --top fv_tl_xbar -G NumSlvPorts=2 -G NumMstPorts=2 -G Bursts=0
+xbar_1x2_uh:      read_slang -f formal.f --top fv_tl_xbar -G NumSlvPorts=1 -G NumMstPorts=2 -G Bursts=1
+xbar_2x1_uh:      read_slang -f formal.f --top fv_tl_xbar -G NumSlvPorts=2 -G NumMstPorts=1 -G Bursts=1
+xbar_3x3_uh:      read_slang -f formal.f --top fv_tl_xbar -G NumSlvPorts=3 -G NumMstPorts=3 -G Bursts=1
+xbar_2x2_uh_cov:  read_slang -f formal.f --top fv_tl_xbar -G NumSlvPorts=2 -G NumMstPorts=2 -G Bursts=1
+xbar_3x3_uh_cov:  read_slang -f formal.f --top fv_tl_xbar -G NumSlvPorts=3 -G NumMstPorts=3 -G Bursts=1
 prep
 # An out-of-range read of a memory, such as a FIFO's ring at a pointer it never reaches, leaves an
 # undriven net, which would become a free input without a name; sby's trace conversion then fails
