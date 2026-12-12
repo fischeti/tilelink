@@ -1,12 +1,13 @@
 # Copyright 2026 Tim Fischer
 # SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
 
-# Proofs for `just formal`: one task per harness, configuration and kind of proof, which its last
+# Proofs for `just formal`: one task per harness, configuration and kind of proof, which its second
 # tag names. `seq` proves a harness with PDR, which finds the inductive invariants itself; `ric3`
 # does the same with rIC3, which closes some that PDR does not, more slowly; `bmc` checks a
 # configuration too large for both for a bounded number of cycles; `cov` reaches every cover point
-# of one. `uh` and `ul` name the link of `tl_fv_pkg::fv_cfg`. Run it from the repository root, as
-# the recipe does: it writes `build/formal/formal.f` there, the file list of every harness.
+# of one. `slow` marks the tasks that take minutes: `just formal` leaves them out, `just formal-all`
+# runs them too. `uh` and `ul` name the link of `tl_fv_pkg::fv_cfg`. Run it from the repository
+# root, as the recipe does: it writes `build/formal/formal.f` there, the file list of every harness.
 
 [tasks]
 cut_c0_uh          cut     seq
@@ -16,7 +17,7 @@ cut_c1_ul          cut     seq
 cut_c2_uh_cov      cut     cov
 fifo_a0d0_uh       fifo    seq
 fifo_a1d2_uh       fifo    seq
-fifo_a3d1_uh       fifo    seq
+fifo_a3d1_uh       fifo    seq slow
 fifo_a2d2_ul       fifo    seq
 fifo_a3d2_uh_cov   fifo    cov
 err_slv_uh         err_slv seq
@@ -69,26 +70,26 @@ up_2to4_ul         up      seq
 up_2to2_uh         up      seq
 up_2to8_uh_cov     up      cov
 up_1to4_uh_cov     up      cov
-mem_o2_uh_if       mem     ric3
-mem_o2_uh_rd_bmc   mem     bmc
-mem_o2_uh_wr_bmc   mem     bmc
+mem_o2_uh_if       mem     ric3 slow
+mem_o2_uh_rd_bmc   mem     bmc slow
+mem_o2_uh_wr_bmc   mem     bmc slow
 mem_o2_ul_if       mem     seq
-mem_o2_ul_rd       mem     seq
-mem_o2_ul_wr       mem     ric3
+mem_o2_ul_rd       mem     seq slow
+mem_o2_ul_wr       mem     ric3 slow
 mem_o2_uh_cov      mem     cov
 xbar_2x2_uh        xbar    seq
 xbar_2x2_ul        xbar    seq
 xbar_1x2_uh        xbar    seq
 xbar_2x1_uh        xbar    seq
-xbar_3x3_uh        xbar    seq
+xbar_3x3_uh        xbar    seq slow
 xbar_2x2_uh_cov    xbar    cov
 xbar_3x3_uh_cov    xbar    cov
-cdc_d2_uh          cdc     ric3
-cdc_d4_uh          cdc     ric3
-cdc_d2_s3_uh       cdc     ric3
-cdc_d2_ul          cdc     ric3
-cdc_d2_uh_bmc      cdc     bmc
-cdc_d2_ul_bmc      cdc     bmc
+cdc_d2_uh          cdc     ric3 slow
+cdc_d4_uh          cdc     ric3 slow
+cdc_d2_s3_uh       cdc     ric3 slow
+cdc_d2_ul          cdc     ric3 slow
+cdc_d2_uh_bmc      cdc     bmc slow
+cdc_d2_ul_bmc      cdc     bmc slow
 cdc_d2_uh_cov      cdc     cov
 lock_w2_uh         lock    seq
 lock_w1_uh         lock    seq

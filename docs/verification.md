@@ -118,8 +118,9 @@ use `NoAddrOverlap`. Without it, the scoreboard fails as soon as a cut sits in f
 yosys with yosys-slang, `abc pdr`, rIC3). Each task of `formal/tilelink.sby` is one harness and
 configuration; `seq` and `ric3` tasks prove every assertion in every reachable state with PDR or
 rIC3, `bmc` tasks check a configuration too large for both for a bounded number of cycles, and `cov`
-tasks reach every cover point with bitwuzla. Work directories, with a trace for each failure, go to
-`build/formal/`.
+tasks reach every cover point with bitwuzla. Tasks tagged `slow` take minutes each: `just formal`
+and CI leave them out, `just formal-all` and the `formal.yml` workflow, started by hand, run them
+too. Work directories, with a trace for each failure, go to `build/formal/`.
 
 A harness `formal/fv_tl_<module>.sv` drives the DUT's ports from free inputs. A `tl_assert` on the
 subordinate port assumes the master's rules and checks the DUT's responses; one on the manager port
@@ -238,7 +239,8 @@ just test xbar               # the points whose name holds `xbar`
 just test xbar --seeds 8     # each under 8 random seeds
 just lint                    # astli fmt --check, lint, check of every point
 just fmt                     # astli fmt
-just formal                  # every proof; `just formal cut` those whose name holds `cut`
+just formal                  # the proofs but the slow ones; `just formal cut` those of `cut`
+just formal-all              # every proof
 astli test --workspace --list  # the points
 astli test --workspace --exact 'tb_tl_xbar[Level=UL]' --seed 7 --nocapture  # one run, with its output
 ```

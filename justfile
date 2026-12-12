@@ -25,16 +25,25 @@ test filter="" *args:
 clean:
     astli clean
 
-# Prove the harnesses in `formal/`: every task of `formal/tilelink.sby`, or those whose names hold
-# `filter`, as in `just formal cut`. Needs OSS CAD Suite's `sby` on the path. Work directories, with
-# a trace for every failure, and the whole log go to `build/formal/`.
-formal filter="":
+# Needs OSS CAD Suite's `sby` on the path. Work directories, with a trace for every failure, and the
+# whole log go to `build/formal/`.
+# Prove the tasks of `formal/tilelink.sby` whose names hold `filter`, except those tagged `slow`.
+formal filter="": (_formal "fast" filter)
+
+# `just formal` with the `slow` tasks too.
+formal-all filter="": (_formal "all" filter)
+
+_formal set filter:
     #!/usr/bin/env bash
     set -euo pipefail
     mkdir -p build/formal
     # Every harness, `formal/fv_tl_<module>.sv`, is a top.
     astli files -q -p tilelink-formal $(for f in formal/fv_tl_*.sv; do echo --top "$(basename "$f" .sv)"; done) > build/formal/formal.f
-    tasks=$(sby --dumptasks formal/tilelink.sby | grep -F -- "{{filter}}") || { echo "no task matches '{{filter}}'"; exit 1; }
+    # The task lines of `[tasks]`: a name, then its tags.
+    tasks=$(awk -v set={{set}} '/^\[/ { in_tasks = ($0 == "[tasks]"); next }
+        in_tasks && NF && $1 !~ /^#/ { slow = 0; for (i = 2; i <= NF; i++) if ($i == "slow") slow = 1
+                                       if (set == "all" || !slow) print $1 }' formal/tilelink.sby |
+        grep -F -- "{{filter}}") || { echo "no task matches '{{filter}}'"; exit 1; }
     sby -f --prefix build/formal/tilelink formal/tilelink.sby $tasks | tee build/formal/sby.log | grep --line-buffered ' DONE '
 
 # Synthesize every point onto ASAP7, or those whose name holds `filter`: `just syn xbar`. See
