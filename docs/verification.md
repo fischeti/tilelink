@@ -144,6 +144,7 @@ elaborate the binds.
 | `fv_tl_err_slv` | TL-UH and TL-UL: protocol on its port; every D beat denied with zero data; `d_valid` high exactly while a request is fully in and not yet answered, and `a_ready` exactly while not answering. Covers: a denied data burst, a Put burst answered, requests back to back |
 | `fv_tl_demux` | 2 and 3 ports on TL-UH, 3 on TL-UL: protocol on every port, with any select below `NumPorts` on a first A beat. A beats go to the port of the select, held from a burst's first beat, and take its `a_ready`; a D beat is taken from a port exactly when the subordinate port takes it, unchanged, from one port at a time; D is offered exactly while a port offers it, during a D burst only from its port. Covers: a select changed mid-burst, every port offering D, a D burst held while another port waits |
 | `fv_tl_mux` | 1, 2 and 3 ports on TL-UH, 3 on TL-UL, 2 sources per port: protocol on every port, the manager port's with `MstCfg`. An A beat is taken on the manager port exactly when on one subordinate port, unchanged but for the port index in the upper source bits; A is offered exactly while a port offers it, during an A burst only from its port. Each D beat goes to the port in its upper source bits, with them removed, and takes that port's `d_ready`. Covers: every port offering A, an A burst held while another port waits, a response to each port |
+| `fv_tl_fragmenter` | Fragments of 1 and 2 beats (`MaxSize` 1 and 2) of messages up to 4 beats, and as wires: protocol on both ports, the manager port's with `MstCfg`. Messages up to `MaxSize` pass through. A larger one waits until the manager port is idle and then has it to itself: fragment `k` is its opcode, param and source at `MaxSize` and `address + k * 2**MaxSize`, sent once fragment `k - 1` is answered, with a Put's beats the master's. A Get's fragments' data goes on as one response, denied as its first fragment, corrupt where a fragment is denied or corrupt; a Put's or Intent's acks merge into the last one, denied if any was; the response ends once every fragment is answered. A large atomic never reaches the slave and comes back denied and corrupt. Covers: a 4-fragment Get, Put and Intent, a Put acked before its last beat, a corrupt beat in a Get that is not denied, a Put denied by an earlier fragment, a large atomic, a message waiting for earlier requests |
 | `fv_tl_isolate` | With and without `Terminate`, on TL-UH and TL-UL: protocol on both ports, the manager port's responses unchecked while isolated, where the slave may drive anything. Isolated in reset and right after it; `isolated_o` changes only to the `isolate_i` of the cycle before, only with nothing in flight on the subordinate port, and always then. While isolated: nothing in flight on the manager port and its outputs zero; without `Terminate` nothing taken or sent, with it every request taken, answered as soon as it is in, and denied. While a change is pending no new message starts; otherwise both ports are the same wires. Covers: an isolation and its end, an `isolate_i` dropped before it, a wait for messages in flight, a burst acked before its last beat while waiting, a request held or denied while isolated |
 | `fv_tl_source_remap` | 1, 3 and 4 IDs on TL-UH, 3 on TL-UL, 4 wide sources: protocol on both ports, with the narrow `MstCfg` on the manager port; only IDs below `NumIds`. Every D beat goes back to the source whose request took its ID, by the harness's own table from the manager port's first A beats, and a response on a free ID to the A beat on offer. Other fields, valid and ready pass through; A passes exactly while an ID is free or a burst goes on. Covers: every ID taken while A waits, a response in the cycle of its request, a burst acked before its last beat, an ID taken again |
 
@@ -160,7 +161,9 @@ module then hangs without doing anything wrong. `fv_tl_source_remap`: each break
 `tb_tl_mux` list fails. `fv_tl_atomics`: MIN and MAX compared unsigned, MINU and MAXU signed, the
 sign bit at the bottom of the operand, the old value not masked to the operand's bytes, MAX as MIN,
 a swap that keeps the old value, the ALU slice always the lowest, a Put after a corrupt Get, the
-operand returned as the old value, and a large atomic not denied.
+operand returned as the old value, and a large atomic not denied. `fv_tl_fragmenter`: each breakage
+`tb_tl_fragmenter` lists fails, and so do a Get's later fragments passing their own `sink`, and a
+large atomic's response going on past its last beat.
 
 ## Verilator notes
 
@@ -317,6 +320,8 @@ fails a bound checker, and a scratchpad link that allows 32-byte messages stops 
 - Functional coverage, e.g. counters in the monitor.
 - X checks: run with `--x-assign unique --x-initial unique`.
 - Formal harnesses for the other modules.
+- `tb_tl_fragmenter` has no slave that answers fragments with different sinks and no master that
+  stalls a large atomic's A beats: only `fv_tl_fragmenter` covers those.
 - `fv_tl_atomics` does not prove the order at the slave, which `tl_atomics_order_chk` checks in
   `tb_tl_atomics`: no write to an atomic's bytes between its Get and its Put.
 - `tb_tl_assert` has no phase for `d_size_corresponds`: a checker without it still passes.
