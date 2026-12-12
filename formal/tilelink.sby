@@ -52,6 +52,9 @@ frag_m2            frag    seq
 frag_m3            frag    seq
 frag_m1_cov        frag    cov
 frag_m2_cov        frag    cov
+hint_uh            hint    seq
+hint_ul            hint    seq
+hint_uh_cov        hint    cov
 
 [options]
 seq: mode prove
@@ -109,6 +112,9 @@ frag_m2:          read_slang -f formal.f --top fv_tl_fragmenter -G MaxSize=2
 frag_m3:          read_slang -f formal.f --top fv_tl_fragmenter -G MaxSize=3
 frag_m1_cov:      read_slang -f formal.f --top fv_tl_fragmenter -G MaxSize=1
 frag_m2_cov:      read_slang -f formal.f --top fv_tl_fragmenter -G MaxSize=2
+hint_uh:          read_slang -f formal.f --top fv_tl_hint_term -G Bursts=1
+hint_ul:          read_slang -f formal.f --top fv_tl_hint_term -G Bursts=0
+hint_uh_cov:      read_slang -f formal.f --top fv_tl_hint_term -G Bursts=1
 prep
 # An out-of-range read of a memory, such as a FIFO's ring at a pointer it never reaches, leaves an
 # undriven net, which would become a free input without a name; sby's trace conversion then fails
