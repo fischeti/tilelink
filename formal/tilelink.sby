@@ -22,6 +22,12 @@ fifo_a3d2_uh_cov   fifo    cov
 err_slv_uh         err_slv seq
 err_slv_ul         err_slv seq
 err_slv_uh_cov     err_slv cov
+iso_hold_uh        iso     seq
+iso_term_uh        iso     seq
+iso_hold_ul        iso     seq
+iso_term_ul        iso     seq
+iso_hold_uh_cov    iso     cov
+iso_term_uh_cov    iso     cov
 
 [options]
 seq: mode prove
@@ -49,6 +55,12 @@ fifo_a3d2_uh_cov: read_slang -f formal.f --top fv_tl_fifo -G ADepth=3 -G DDepth=
 err_slv_uh:       read_slang -f formal.f --top fv_tl_err_slv -G Bursts=1
 err_slv_ul:       read_slang -f formal.f --top fv_tl_err_slv -G Bursts=0
 err_slv_uh_cov:   read_slang -f formal.f --top fv_tl_err_slv -G Bursts=1
+iso_hold_uh:      read_slang -f formal.f --top fv_tl_isolate -G Terminate=0 -G Bursts=1
+iso_term_uh:      read_slang -f formal.f --top fv_tl_isolate -G Terminate=1 -G Bursts=1
+iso_hold_ul:      read_slang -f formal.f --top fv_tl_isolate -G Terminate=0 -G Bursts=0
+iso_term_ul:      read_slang -f formal.f --top fv_tl_isolate -G Terminate=1 -G Bursts=0
+iso_hold_uh_cov:  read_slang -f formal.f --top fv_tl_isolate -G Terminate=0 -G Bursts=1
+iso_term_uh_cov:  read_slang -f formal.f --top fv_tl_isolate -G Terminate=1 -G Bursts=1
 prep
 # An out-of-range read of a memory, such as a FIFO's ring at a pointer it never reaches, leaves an
 # undriven net, which would become a free input without a name; sby's trace conversion then fails

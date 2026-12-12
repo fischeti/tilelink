@@ -141,6 +141,7 @@ elaborate the binds.
 | `fv_tl_cut` | 0 and 1 stages on TL-UH, 1 on TL-UL, and 2 on TL-UH for 12 cycles: protocol on both ports; on each channel beats unchanged and in order, at most two per stage in flight; one stage ready exactly while it holds fewer than two and valid exactly while it holds any, a chain ready while empty and valid while full. Covers: each channel full, a burst on each |
 | `fv_tl_fifo` | Depths 0/0, 1/2, 3/1 on TL-UH and 2/2 on TL-UL: protocol on both ports; on each channel beats unchanged and in order, at most the depth in flight; ready exactly while there is room and valid exactly while a beat is held, valid and ready passed through at depth 0. Covers: each channel full, a burst on each |
 | `fv_tl_err_slv` | TL-UH and TL-UL: protocol on its port; every D beat denied with zero data; `d_valid` high exactly while a request is fully in and not yet answered, and `a_ready` exactly while not answering. Covers: a denied data burst, a Put burst answered, requests back to back |
+| `fv_tl_isolate` | With and without `Terminate`, on TL-UH and TL-UL: protocol on both ports, the manager port's responses unchecked while isolated, where the slave may drive anything. Isolated in reset and right after it; `isolated_o` changes only to the `isolate_i` of the cycle before, only with nothing in flight on the subordinate port, and always then. While isolated: nothing in flight on the manager port and its outputs zero; without `Terminate` nothing taken or sent, with it every request taken, answered as soon as it is in, and denied. While a change is pending no new message starts; otherwise both ports are the same wires. Covers: an isolation and its end, an `isolate_i` dropped before it, a wait for messages in flight, a burst acked before its last beat while waiting, a request held or denied while isolated |
 
 These were checked by breaking the DUT. `fv_tl_cut`: taking D beats whatever the master's `d_ready`,
 or passing A's beat or valid around the stage, each fails; a flipped D data bit fails only
@@ -148,7 +149,9 @@ or passing A's beat or valid around the stage, each fails; a flipped D data bit 
 the port fails the bounded check of two stages, and an A channel that never takes a beat fails only
 the progress check. `fv_tl_fifo`: a D FIFO that ignores `d_ready`, or an A FIFO that flushes, each
 fails. `fv_tl_err_slv`: clearing `denied` or `corrupt`, one D beat too few, one A beat too many, or
-`a_ready` always high each fails.
+`a_ready` always high each fails. `fv_tl_isolate`: each breakage `tb_tl_isolate` lists fails. Not
+sending requests to the error slave (`Terminate`) fails only the check that it answers, since the
+module then hangs without doing anything wrong.
 
 ## Verilator notes
 
