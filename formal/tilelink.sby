@@ -28,6 +28,11 @@ iso_hold_ul        iso     seq
 iso_term_ul        iso     seq
 iso_hold_uh_cov    iso     cov
 iso_term_uh_cov    iso     cov
+remap_n1_uh        remap   seq
+remap_n3_uh        remap   seq
+remap_n4_uh        remap   seq
+remap_n3_ul        remap   seq
+remap_n3_uh_cov    remap   cov
 
 [options]
 seq: mode prove
@@ -61,6 +66,11 @@ iso_hold_ul:      read_slang -f formal.f --top fv_tl_isolate -G Terminate=0 -G B
 iso_term_ul:      read_slang -f formal.f --top fv_tl_isolate -G Terminate=1 -G Bursts=0
 iso_hold_uh_cov:  read_slang -f formal.f --top fv_tl_isolate -G Terminate=0 -G Bursts=1
 iso_term_uh_cov:  read_slang -f formal.f --top fv_tl_isolate -G Terminate=1 -G Bursts=1
+remap_n1_uh:      read_slang -f formal.f --top fv_tl_source_remap -G NumIds=1 -G Bursts=1
+remap_n3_uh:      read_slang -f formal.f --top fv_tl_source_remap -G NumIds=3 -G Bursts=1
+remap_n4_uh:      read_slang -f formal.f --top fv_tl_source_remap -G NumIds=4 -G Bursts=1
+remap_n3_ul:      read_slang -f formal.f --top fv_tl_source_remap -G NumIds=3 -G Bursts=0
+remap_n3_uh_cov:  read_slang -f formal.f --top fv_tl_source_remap -G NumIds=3 -G Bursts=1
 prep
 # An out-of-range read of a memory, such as a FIFO's ring at a pointer it never reaches, leaves an
 # undriven net, which would become a free input without a name; sby's trace conversion then fails
