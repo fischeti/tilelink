@@ -10,9 +10,10 @@
 // so no other response can land between its fragments' responses. Fragment `k` of a message at
 // `address` goes to `address + k * 2**MaxSize`.
 //
-// Responses: a Get's fragments send their data beats on as one burst of the original size. A Put's
-// or Intent's acks are merged: only the last fragment's goes on, denied if any fragment was. A Get
-// is denied if its first fragment is; a later denied fragment marks its beats corrupt.
+// Responses: a Get's fragments send their data beats on as one burst of the original size, with the
+// first beat's opcode, param and sink. A Put's or Intent's acks are merged: only the last
+// fragment's goes on, denied if any fragment was. A Get is denied if its first fragment is; a later
+// denied fragment marks its beats corrupt.
 //
 // Limitation: a split message is slow. Each fragment waits for the previous one's response, and a
 // source stays outstanding through the cycle its response arrives (§6.4), so every fragment costs a
@@ -99,6 +100,15 @@ module tl_fragmenter #(
     logic slv_busy, slv_a_hs, slv_d_hs, mst_a_hs, mst_d_hs, msg_load, a_step;
     logic active, offer, split_a, split_d, frag_first, mst_first, a_open;
     logic d_last, d_drop, d_denied;
+
+    // Control fields of a Get's first D beat, kept for the rest of its response.
+    typedef struct packed {
+      d_opcode_e  opcode;
+      logic [1:0] param;
+      sink_t      sink;
+    } d_ctl_t;
+    d_ctl_t d_ctl, d_ctl_q, d_ctl_out;
+    logic   d_ctl_load;
 
     assign slv_a_hs = slv_req_i.a_valid && slv_rsp_o.a_ready;
     assign slv_d_hs = slv_rsp_o.d_valid && slv_req_i.d_ready;
@@ -210,19 +220,22 @@ module tl_fragmenter #(
       slv_rsp_o.d       = mst_rsp_i.d;
       slv_rsp_o.d_valid = mst_rsp_i.d_valid && !d_drop;
       if (split_d && msg_deny) begin
-        // The denied atomic's response, from its first beat on.
+        // The denied atomic's response, from its first beat on, until all of it is sent.
         slv_rsp_o.d         = '0;
         slv_rsp_o.d.opcode  = AccessAckData;
         slv_rsp_o.d.size    = msg.size;
         slv_rsp_o.d.source  = msg.source;
         slv_rsp_o.d.denied  = 1'b1;
         slv_rsp_o.d.corrupt = 1'b1;
-        slv_rsp_o.d_valid   = active;
+        slv_rsp_o.d_valid   = active && (answered_q != msg_bytes);
       end else if (split_d) begin
+        slv_rsp_o.d.opcode  = d_ctl_out.opcode;
+        slv_rsp_o.d.param   = d_ctl_out.param;
+        slv_rsp_o.d.sink    = d_ctl_out.sink;
         slv_rsp_o.d.size    = msg.size;
         slv_rsp_o.d.denied  = d_denied;
         // A denied data beat must be corrupt (§4.4); an ack carries no `corrupt`.
-        slv_rsp_o.d.corrupt = d_opcode_has_data(mst_rsp_i.d.opcode) &&
+        slv_rsp_o.d.corrupt = d_opcode_has_data(d_ctl_out.opcode) &&
                               (mst_rsp_i.d.corrupt || mst_rsp_i.d.denied || d_denied);
       end
     end
@@ -260,11 +273,17 @@ module tl_fragmenter #(
       if (mst_d_hs && d_last) in_flight_d = in_flight_d - 1;
     end
 
+    assign d_ctl = '{opcode: mst_rsp_i.d.opcode, param: mst_rsp_i.d.param, sink: mst_rsp_i.d.sink};
+    assign d_ctl_load = split_d && msg_get && mst_d_hs && (answered_q == '0);
+    // One response: a Get's later fragments' beats carry its first beat's control fields.
+    assign d_ctl_out  = (msg_get && (answered_q != '0)) ? d_ctl_q : d_ctl;
+
     always_comb begin
       d_beat_d = d_beat_q;
       if (mst_d_hs) d_beat_d = d_last ? '0 : d_beat_q + 1;
     end
 
+    `CHL_FFL(d_ctl_q, d_ctl, d_ctl_load, '0)
     `CHL_FF(sent_q, sent_d, '0)
     `CHL_FF(answered_q, answered_d, '0)
     `CHL_FF(denied_q, denied_d, 1'b0)
