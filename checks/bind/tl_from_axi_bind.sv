@@ -1,0 +1,14 @@
+// Copyright 2026 Tim Fischer
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
+// Binds `tl_assert` onto the TileLink port of `tl_from_axi`. The AXI port has no protocol checker
+// yet. One file per module, so a filelist for one top keeps only the binds it needs.
+
+bind tl_from_axi tl_assert #(
+  .Cfg(MstCfg)
+) i_tl_assert_mst (
+  .clk_i   (clk_i),
+  .rst_ni  (rst_ni),
+  .tl_req_i(mst_req_o),
+  .tl_rsp_i(mst_rsp_i)
+);

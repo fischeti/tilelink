@@ -91,4 +91,20 @@ package tl_axi_pkg;
                    .id_width(cfg.MstWidth + 1));
   endfunction
 
+  /// Config of the manager port of a `tl_from_axi`: the same data and address widths, messages of
+  /// up to `max_size` (log2 bytes), a source per tag, atomics of up to 8 bytes and a beat with
+  /// `atomics`, no hints.
+  function automatic tl_pkg::tl_cfg_t tl_from_axi_cfg(
+    input axi_cfg_t    cfg,
+    input int unsigned max_size,
+    input int unsigned num_tags,
+    input bit          atomics
+  );
+    int unsigned lg_bus = $clog2(cfg.DataWidth);
+    return tl_pkg::tl_uh_cfg(.data_width(cfg.DataWidth), .max_size(max_size),
+                             .addr_width(cfg.AddrWidth),
+                             .mst_width((num_tags > 1) ? $clog2(num_tags) : 1), .atomics(atomics),
+                             .hints(1'b0), .atomic_size((lg_bus < 3) ? lg_bus : 3));
+  endfunction
+
 endpackage

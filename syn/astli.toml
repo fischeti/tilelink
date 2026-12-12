@@ -115,6 +115,14 @@ params = { MaxSize = 3, Atomics = 0, Hints = 0 }
 top = "syn_tl_to_axi"
 params = { MaxSize = 3, Atomics = 0, Hints = 0, AtomicSize = 0 }
 
+# AXI4 with 4 ID bits, 16 beats of read buffer.
+[top.syn_tl_from_axi]
+
+# To a TL-UL link: single beats, no atomics.
+[top.syn_tl_from_axi_ul]
+top = "syn_tl_from_axi"
+params = { MaxSize = 3, RdBufBeats = 4, Atomics = 0 }
+
 [top.syn_tl_downsizer]
 params = { MstDataWidth = 4 }
 
