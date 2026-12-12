@@ -138,6 +138,7 @@ elaborate the binds.
 
 | Harness | Proves |
 |---|---|
+| `fv_tl_atomics` | 4- and 8-byte buses with an ALU of a bus word, and an 8-byte bus with a 4-byte ALU, 2 sources, atomics up to two beats: protocol on both ports, none on the manager port. Each atomic is followed from the subordinate port: the Put of a one-beat atomic keeps its address, size and mask and carries, in its bytes, the result of a reference ALU at the operand's own width, with sign extension for MIN and MAX; the master gets the Get's data as the old value. A denied or corrupt Get gets no Put and passes its `denied` and `corrupt` on; a larger atomic comes back denied and corrupt. Covers: every operation's Put, MIN and MINU disagreeing, an add carrying out of its bytes, a denied Get, a large atomic |
 | `fv_tl_cut` | 0 and 1 stages on TL-UH, 1 on TL-UL, and 2 on TL-UH for 12 cycles: protocol on both ports; on each channel beats unchanged and in order, at most two per stage in flight; one stage ready exactly while it holds fewer than two and valid exactly while it holds any, a chain ready while empty and valid while full. Covers: each channel full, a burst on each |
 | `fv_tl_fifo` | Depths 0/0, 1/2, 3/1 on TL-UH and 2/2 on TL-UL: protocol on both ports; on each channel beats unchanged and in order, at most the depth in flight; ready exactly while there is room and valid exactly while a beat is held, valid and ready passed through at depth 0. Covers: each channel full, a burst on each |
 | `fv_tl_err_slv` | TL-UH and TL-UL: protocol on its port; every D beat denied with zero data; `d_valid` high exactly while a request is fully in and not yet answered, and `a_ready` exactly while not answering. Covers: a denied data burst, a Put burst answered, requests back to back |
@@ -156,7 +157,10 @@ fails. `fv_tl_err_slv`: clearing `denied` or `corrupt`, one D beat too few, one 
 sending requests to the error slave (`Terminate`) fails only the check that it answers, since the
 module then hangs without doing anything wrong. `fv_tl_source_remap`: each breakage
 `tb_tl_source_remap` lists fails. `fv_tl_demux` and `fv_tl_mux`: each breakage `tb_tl_demux` and
-`tb_tl_mux` list fails.
+`tb_tl_mux` list fails. `fv_tl_atomics`: MIN and MAX compared unsigned, MINU and MAXU signed, the
+sign bit at the bottom of the operand, the old value not masked to the operand's bytes, MAX as MIN,
+a swap that keeps the old value, the ALU slice always the lowest, a Put after a corrupt Get, the
+operand returned as the old value, and a large atomic not denied.
 
 ## Verilator notes
 
@@ -313,6 +317,8 @@ fails a bound checker, and a scratchpad link that allows 32-byte messages stops 
 - Functional coverage, e.g. counters in the monitor.
 - X checks: run with `--x-assign unique --x-initial unique`.
 - Formal harnesses for the other modules.
+- `fv_tl_atomics` does not prove the order at the slave, which `tl_atomics_order_chk` checks in
+  `tb_tl_atomics`: no write to an atomic's bytes between its Get and its Put.
 - `tb_tl_assert` has no phase for `d_size_corresponds`: a checker without it still passes.
 
 ## References

@@ -42,6 +42,11 @@ mux_p2_uh          mux     seq
 mux_p3_uh          mux     seq
 mux_p3_ul          mux     seq
 mux_p3_uh_cov      mux     cov
+atomics_w4         atomics seq
+atomics_w8         atomics seq
+atomics_w8_alu4    atomics seq
+atomics_w4_cov     atomics cov
+atomics_w8_alu4_cov atomics cov
 
 [options]
 seq: mode prove
@@ -89,6 +94,11 @@ mux_p2_uh:        read_slang -f formal.f --top fv_tl_mux -G NumPorts=2 -G Bursts
 mux_p3_uh:        read_slang -f formal.f --top fv_tl_mux -G NumPorts=3 -G Bursts=1
 mux_p3_ul:        read_slang -f formal.f --top fv_tl_mux -G NumPorts=3 -G Bursts=0
 mux_p3_uh_cov:    read_slang -f formal.f --top fv_tl_mux -G NumPorts=3 -G Bursts=1
+atomics_w4:       read_slang -f formal.f --top fv_tl_atomics -G DataWidth=4
+atomics_w8:       read_slang -f formal.f --top fv_tl_atomics -G DataWidth=8
+atomics_w8_alu4:  read_slang -f formal.f --top fv_tl_atomics -G DataWidth=8 -G AtomicSize=2
+atomics_w4_cov:   read_slang -f formal.f --top fv_tl_atomics -G DataWidth=4
+atomics_w8_alu4_cov: read_slang -f formal.f --top fv_tl_atomics -G DataWidth=8 -G AtomicSize=2
 prep
 # An out-of-range read of a memory, such as a FIFO's ring at a pointer it never reaches, leaves an
 # undriven net, which would become a free input without a name; sby's trace conversion then fails
