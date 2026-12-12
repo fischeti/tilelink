@@ -115,10 +115,10 @@ use `NoAddrOverlap`. Without it, the scoreboard fails as soon as a cut sits in f
 ## Formal
 
 `just formal [filter]` proves the harnesses in `formal/` with SymbiYosys (OSS CAD Suite: `sby`,
-yosys with yosys-slang, `abc pdr`). Each task of `formal/tilelink.sby` is one harness and
-configuration; `seq` tasks prove every assertion in every reachable state with PDR, `bmc` tasks
-check a configuration too large for PDR for a bounded number of cycles, and `cov` tasks reach every
-cover point with bitwuzla. Work directories, with a trace for each failure, go to
+yosys with yosys-slang, `abc pdr`, rIC3). Each task of `formal/tilelink.sby` is one harness and
+configuration; `seq` and `ric3` tasks prove every assertion in every reachable state with PDR or
+rIC3, `bmc` tasks check a configuration too large for both for a bounded number of cycles, and `cov`
+tasks reach every cover point with bitwuzla. Work directories, with a trace for each failure, go to
 `build/formal/`.
 
 A harness `formal/fv_tl_<module>.sv` drives the DUT's ports from free inputs. A `tl_assert` on the
@@ -144,6 +144,7 @@ elaborate the binds.
 | `fv_tl_fifo` | Depths 0/0, 1/2, 3/1 on TL-UH and 2/2 on TL-UL: protocol on both ports; on each channel beats unchanged and in order, at most the depth in flight; ready exactly while there is room and valid exactly while a beat is held, valid and ready passed through at depth 0. Covers: each channel full, a burst on each |
 | `fv_tl_downsizer` | 4 to 2 and 4 to 1 bytes (`Ratio` 2 and 4) and 8 to 2 on TL-UH with wide bursts up to 4 beats, 4 to 2 on TL-UL, and 4 to 4 as wires: protocol on both ports, the narrow one's with `MstCfg`. A: each wide beat goes out as its narrow beats in order, one per active slice from its address's byte offset, with the same control fields and `corrupt`, the slice's mask and data, and the master's beat taken with the first. D: only the last narrow beat of each wide beat goes on, with their control fields, corrupt if any was, and each narrow beat's data in the bytes the request's address and size make active. Covers: a wide Put and Get burst, a message smaller than the narrow bus at a nonzero slice, a wide beat corrupt by an earlier narrow beat |
 | `fv_tl_upsizer` | 2 to 4 and 1 to 4 bytes (`Ratio` 2 and 4) and 2 to 8 on TL-UH with narrow bursts up to 4 beats, 2 to 4 on TL-UL, and 2 to 2 as wires: protocol on both ports, the wide one's with `MstCfg`. A: the wide beat goes out with the last of its narrow beats, with their control fields, corrupt if any was, and each narrow beat's data and mask in its slice from the address's byte offset, with no mask bit outside them; a message without data has its natural mask on the wide bus. D: each wide beat goes out as its narrow beats in order, one per active slice from the byte offset of the request's address, with the wide beat's fields and the slave's beat taken with the first. Covers: a narrow Put and Get burst, a message smaller than the narrow bus at a nonzero slice, a wide beat corrupt by an earlier narrow beat |
+| `fv_tl_to_mem` | `MaxOutstanding` 2 on a 1-byte TL-UH and TL-UL link, in three parts, each assuming the first: protocol on its port and on the link behind its `tl_atomics`, and memory requests held until granted, aligned, at most `MaxOutstanding` waiting for a response; reads at the word of their Get beat, with their data in that D beat; writes at the word of their Put beat, with its data and mask, and a Put acked only once all its writes are answered. On TL-UH, reads and writes are checked for 12 cycles. Covers: a Get and a Put burst, an Intent, an atomic, every credit in use |
 | `fv_tl_err_slv` | TL-UH and TL-UL: protocol on its port; every D beat denied with zero data; `d_valid` high exactly while a request is fully in and not yet answered, and `a_ready` exactly while not answering. Covers: a denied data burst, a Put burst answered, requests back to back |
 | `fv_tl_demux` | 2 and 3 ports on TL-UH, 3 on TL-UL: protocol on every port, with any select below `NumPorts` on a first A beat. A beats go to the port of the select, held from a burst's first beat, and take its `a_ready`; a D beat is taken from a port exactly when the subordinate port takes it, unchanged, from one port at a time; D is offered exactly while a port offers it, during a D burst only from its port. Covers: a select changed mid-burst, every port offering D, a D burst held while another port waits |
 | `fv_tl_mux` | 1, 2 and 3 ports on TL-UH, 3 on TL-UL, 2 sources per port: protocol on every port, the manager port's with `MstCfg`. An A beat is taken on the manager port exactly when on one subordinate port, unchanged but for the port index in the upper source bits; A is offered exactly while a port offers it, during an A burst only from its port. Each D beat goes to the port in its upper source bits, with them removed, and takes that port's `d_ready`. Covers: every port offering A, an A burst held while another port waits, a response to each port |
@@ -172,6 +173,10 @@ an Intent sent to the slave or taken while a HintAck waits, the HintAck's source
 the slave's D not held during the HintAck, and the HintAck never or too early cleared.
 `fv_tl_downsizer`: each breakage `tb_tl_downsizer` lists fails, and loading the A register on every
 slice likewise only at `Ratio = 4`. `fv_tl_upsizer`: each breakage `tb_tl_upsizer` lists fails.
+`fv_tl_to_mem`: each breakage `tb_tl_to_mem` lists fails, as do a Put acked before its writes are
+answered, full byte enables, and read data taken from the memory before the response FIFO. The
+credit limit and the descriptor FIFO's full check fail only on TL-UH: on TL-UL each guards the
+other.
 
 ## Verilator notes
 
@@ -331,6 +336,8 @@ fails a bound checker, and a scratchpad link that allows 32-byte messages stops 
 - Formal harnesses for the other modules.
 - `fv_tl_atomics` does not prove the order at the slave, which `tl_atomics_order_chk` checks in
   `tb_tl_atomics`: no write to an atomic's bytes between its Get and its Put.
+- `fv_tl_to_mem` checks reads and writes on TL-UH for 12 cycles only: neither PDR nor rIC3 proves
+  them within 20 minutes.
 - `tb_tl_assert` has no phase for `d_size_corresponds`: a checker without it still passes.
 
 ## References

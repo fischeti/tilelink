@@ -2,11 +2,11 @@
 # SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
 
 # Proofs for `just formal`: one task per harness, configuration and kind of proof, which its last
-# tag names. `seq` proves a harness with PDR, which finds the inductive invariants itself; `bmc`
-# checks a configuration too large for PDR for a bounded number of cycles; `cov` reaches every
-# cover point of one. `uh` and `ul` name the link of `tl_fv_pkg::fv_cfg`. Run it from
-# the repository root, as the recipe does: it writes `build/formal/formal.f` there, the file list
-# of every harness.
+# tag names. `seq` proves a harness with PDR, which finds the inductive invariants itself; `ric3`
+# does the same with rIC3, which closes some that PDR does not, more slowly; `bmc` checks a
+# configuration too large for both for a bounded number of cycles; `cov` reaches every cover point
+# of one. `uh` and `ul` name the link of `tl_fv_pkg::fv_cfg`. Run it from the repository root, as
+# the recipe does: it writes `build/formal/formal.f` there, the file list of every harness.
 
 [tasks]
 cut_c0_uh          cut     seq
@@ -69,9 +69,17 @@ up_2to4_ul         up      seq
 up_2to2_uh         up      seq
 up_2to8_uh_cov     up      cov
 up_1to4_uh_cov     up      cov
+mem_o2_uh_if       mem     ric3
+mem_o2_uh_rd_bmc   mem     bmc
+mem_o2_uh_wr_bmc   mem     bmc
+mem_o2_ul_if       mem     seq
+mem_o2_ul_rd       mem     seq
+mem_o2_ul_wr       mem     ric3
+mem_o2_uh_cov      mem     cov
 
 [options]
 seq: mode prove
+ric3: mode prove
 bmc: mode bmc
 bmc: depth 12
 cov: mode cover
@@ -79,6 +87,7 @@ cov: depth 16
 
 [engines]
 seq: abc pdr
+ric3: aiger rIC3
 bmc: smtbmc bitwuzla
 cov: smtbmc bitwuzla
 
@@ -143,6 +152,13 @@ up_2to4_ul:       read_slang -f formal.f --top fv_tl_upsizer -G DataWidth=2 -G M
 up_2to2_uh:       read_slang -f formal.f --top fv_tl_upsizer -G DataWidth=2 -G MstDataWidth=2
 up_2to8_uh_cov:   read_slang -f formal.f --top fv_tl_upsizer -G DataWidth=2 -G MstDataWidth=8
 up_1to4_uh_cov:   read_slang -f formal.f --top fv_tl_upsizer -G DataWidth=1 -G MstDataWidth=4
+mem_o2_uh_if:     read_slang -f formal.f --top fv_tl_to_mem -G MaxOutstanding=2 -G Bursts=1 -G DataWidth=1 -G Part=0
+mem_o2_uh_rd_bmc: read_slang -f formal.f --top fv_tl_to_mem -G MaxOutstanding=2 -G Bursts=1 -G DataWidth=1 -G Part=1
+mem_o2_uh_wr_bmc: read_slang -f formal.f --top fv_tl_to_mem -G MaxOutstanding=2 -G Bursts=1 -G DataWidth=1 -G Part=2
+mem_o2_ul_if:     read_slang -f formal.f --top fv_tl_to_mem -G MaxOutstanding=2 -G Bursts=0 -G DataWidth=1 -G Part=0
+mem_o2_ul_rd:     read_slang -f formal.f --top fv_tl_to_mem -G MaxOutstanding=2 -G Bursts=0 -G DataWidth=1 -G Part=1
+mem_o2_ul_wr:     read_slang -f formal.f --top fv_tl_to_mem -G MaxOutstanding=2 -G Bursts=0 -G DataWidth=1 -G Part=2
+mem_o2_uh_cov:    read_slang -f formal.f --top fv_tl_to_mem -G MaxOutstanding=2 -G Bursts=1 -G DataWidth=1
 prep
 # An out-of-range read of a memory, such as a FIFO's ring at a pointer it never reaches, leaves an
 # undriven net, which would become a free input without a name; sby's trace conversion then fails
