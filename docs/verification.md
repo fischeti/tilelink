@@ -97,9 +97,10 @@ Not checked yet: `param` values.
   requests can be in flight. Responses may come in any order. With `NoAddrOverlap`, no two
   requests in flight touch the same bytes. `AddrBase` and `AddrSpaceBytes` set its address window,
   which a subclass can spread over several regions by overriding `map_addr()`. `MaxDStall` holds
-  `d_ready` low for random cycles.
+  `d_ready` low for random cycles, `MaxAStall` `a_valid` between the beats of a burst.
 - `tl_rand_slave` answers in order or, with `OutOfOrder`, in random order, with random stalls,
-  `denied` responses and, with `CorruptPct`, single corrupt data beats.
+  `denied` responses and, with `CorruptPct`, single corrupt data beats. With `RandSink`, each
+  response comes from a random sink.
 - `tl_monitor` sends accepted beats to mailboxes. `tl_scoreboard` keeps its own copy of memory and
   checks every response, matched to its request by source. It supports every TL-UH opcode;
   atomics of up to 128 bytes, bursts included, return the data from before their write. A subclass
@@ -252,7 +253,7 @@ runs into `[test] timeout` in `test/astli.toml`. To let error phases run,
 | `tb_tl_fifo` | `tl_fifo` with depth 0, 1 and 4 (one point each) on a memory that holds two requests: data correct, each FIFO fills to exactly its depth, latency 1 per channel (0 for wires) |
 | `tb_tl_cdc` | `tl_cdc` with the manager clock at 3.1, 10.3 and 27 ns against 10 ns (one point each): data correct, checkers silent in both domains, no beat lost |
 | `tb_tl_isolate` | `tl_isolate` with and without `Terminate`, on TL-UH and TL-UL (one point each), with `isolate_i` raised and dropped at random, at times before `isolated_o` follows, and random bits on the manager port's inputs while isolated. On an out-of-order memory with a scoreboard: data correct, and a request denied exactly if taken while isolated, which only `Terminate` does. On `tl_comb_slave`: checkers silent, and (TL-UH) isolated only once a Put burst acked on its first beat is in. For both (`tl_isolate_chk`): isolated out of reset and only with nothing in flight on the manager port, its outputs zero then, no new message there while a change is pending, beats passed through in the same cycle otherwise, and each isolation within 200 cycles |
-| `tb_tl_fragmenter` | `tl_fragmenter` splitting 32-byte bursts to 4 and 8 bytes, and as wires (one point each). On an out-of-order memory: data correct, every message the right number of fragments. On a slave that denies 20% of responses, with every opcode, so large atomics are denied while the master stalls D: a response is denied or corrupt exactly if a fragment was. On `tl_comb_slave`: same-cycle responses and early Put acks. A 32-byte Get, Put and Intent each take `2**(5 - MaxSize)` fragments and one response; a 32-byte atomic gets 8 denied, corrupt beats and never reaches the slave |
+| `tb_tl_fragmenter` | `tl_fragmenter` splitting 32-byte bursts to 4 and 8 bytes, and as wires (one point each). On an out-of-order memory: data correct, every message the right number of fragments. On a slave that denies 20% of responses, each from a random sink, with every opcode, so large atomics are denied while the master stalls D, and A between beats: a response is denied or corrupt exactly if a fragment was, a Get's fragments from different sinks go back as one burst, and some large atomic is answered before its last A beat. On `tl_comb_slave`: same-cycle responses and early Put acks. A 32-byte Get, Put and Intent each take `2**(5 - MaxSize)` fragments and one response; a 32-byte atomic gets 8 denied, corrupt beats and never reaches the slave |
 | `tb_tl_atomics` | `tl_atomics` on 4- and 8-byte buses, with and without bursts, with atomics up to a bus word or up to half of one, so the ALU takes one of two slices (one point each), in front of an out-of-order memory: bursts pass through, atomics larger than a beat come back denied; random traffic with every opcode and parameter, every atomic's old value and effect checked by the scoreboard, no atomic at the memory (its checkers take `tl_atomics_cfg(Cfg)`), and Intents reach it. At the memory (`tl_atomics_order_chk`), no Put in flight when an atomic's Get is sent and no overlapping Put before its Put is answered, while other traffic passes. A third adapter with overlapping addresses and no scoreboard: the same order check, and overlapping Puts must wait. Breaking the overlap compare or the Put drain fails every point. Behind a second adapter, `tl_err_slv`: everything denied, and no Put after a denied Get. Directed: signed and unsigned MIN/MAX, and an add that must not carry across byte lanes |
 | `tb_tl_to_mem` | `tl_to_mem` on `mem_model`, on TL-UH (bursts up to exactly `MaxSize`) and TL-UL: data correct for all opcodes of the level, atomics done on the memory and those larger than a bus word denied, credit and descriptor limits reached, one beat per cycle with an ideal memory |
 | `tb_tl_uh_to_ul` | `tl_uh_to_ul` on 4- and 8-byte buses with 32-byte bursts (one point each). On an out-of-order TL-UL memory with a scoreboard: every TL-UH opcode correct, large atomics denied, every Intent answered with a HintAck, and the TL-UL checker silent, so no burst, atomic or Intent reaches the memory. On `tl_comb_slave`: checkers silent. Directed: a 32-byte Put and Get take 8 or 4 single beats at the memory, a 32-byte Intent none, an atomic a Get and a Put. The manager port fits a TL-UL port (`TL_ASSERT_FITS`), and a second converter on the TL-UL link is wires |
@@ -262,54 +263,55 @@ runs into `[test] timeout` in `test/astli.toml`. To let error phases run,
 | `tb_example_soc` | `example_soc`, every module in three clock domains. Two CPUs, a DMA on its own clock and an accelerator send 1000 random requests each, with every opcode their links allow, into `mem_model` behind `tl_to_mem`, a scratchpad, and two peripherals on their own clock, all out-of-order `tl_sim_mem`s but the first. Scoreboards clean, with denied responses exactly for the disabled peripheral, the holes, and atomics larger than the peripherals' bus; `tl_uh_to_ul` answers every Intent in the peripheral window. Every master reaches every region, and the bound checkers on every link inside stay silent |
 
 These were checked by breaking the DUT or the VIP. `tb_tl_cut`: bypassing the cuts fails the latency
-check, and flipping a data bit fails the scoreboard. `tb_tl_err_slv`: clearing `denied` or `corrupt`,
-or sending the wrong number of A or D beats, fails a check or times out. `tb_tl_scoreboard`: matching
-responses to the oldest request instead of by source fails every seed. `tb_tl_demux`: dropping the A
-or D burst lock fails the checkers and the scoreboard, and taking `a_ready` from the wrong port
-deadlocks into the timeout. `tb_tl_mux`: dropping the A burst lock or the port bits in the source,
-routing D by the wrong source bits, or taking `d_ready` from the wrong port each fails. The last
-one needs `MaxDStall`: masters that always take D hide it. `tb_tl_xbar`: ignoring the default port,
-not routing unmapped requests to the error slave, or miswiring the links between demuxes and muxes
-each fails. `tb_tl_to_mem`: dropping the beat offset from the address, the credit limit, the reads
-per Get beat, or the descriptor FIFO's full check each fails. `tb_tl_source_remap`: not stalling
-when all IDs are taken, not holding the ID during an A burst, freeing it on the first D beat,
-freeing it before taking it in the same cycle, reading the table for a response that arrives with
-its request, or ignoring the ID when reading the table each fails. `tb_tl_fifo`: wires on D, one
-entry too many on A, or a D FIFO that drops beats each fails. `tb_tl_cdc`: clocking either side of
-a FIFO from the wrong domain, or a D FIFO that drops beats, each fails. `tb_tl_isolate`: isolating
-without waiting for messages in flight, an A burst or a D burst, a counter too narrow for one
-message per source, counting every A beat, cutting an A burst, letting new messages through or
-taking them while a change is pending, not zeroing the manager port, passing its response
-through while isolated, leaving reset not isolated, or (`Terminate`) not sending requests to the
-error slave each fails. `tb_tl_fragmenter`: not
-waiting for the previous fragment or for earlier requests, a missing address offset, not restoring
-the response size, not merging acks, dropping an earlier fragment's denial, a Get's `denied`
-changing mid-burst, treating D as the split message's before its first fragment may go, or
-forwarding or not marking corrupt an oversized atomic each fails. `tb_tl_atomics`: a wrong ALU
-operation, an unsigned compare for MIN, no sign-bit flip, the ALU always on the first slice of the
-word (only the narrow points), returning the new value, skipping the Put, writing after a denied Get, a denied response without `corrupt`,
-forwarding Intent, not waiting for earlier requests before an atomic, sending an oversized atomic
-to the slave, not taking all its beats, or counting requests in flight by beat each fails.
-`tb_tl_downsizer`: not copying a narrow D beat into every slice, a missing address offset or beat
-step in the A slice, taking later slices from the master instead of the register, splitting beats
-without data, taking the master's A beat or sending a D beat before the last slice, not gathering
-D beats, or dropping the corrupt of an earlier narrow beat each fails. Loading the register on every
-slice fails only `Ratio = 4`, since with two slices the register is never read again.
-`tb_tl_upsizer`: a missing address offset or beat step in the A slice, gathered mask bits outside
-the message, a Get's mask gathered instead of computed, dropping the corrupt of an earlier narrow
-beat, sending the wide A beat before the last narrow one, not gathering A beats, never writing the
-offset table, no bypass for a response in the cycle of its request, taking later D slices or their
-offset from the slave instead of the register, a missing beat step in the D slice, or taking the
-slave's D beat on every slice each fails. All but the address offset, the table and the bypass
-fail only on TL-UH, since on TL-UL every message is one beat on both sides. `tb_tl_width_conv`:
-taking the upsizer's config for a downsize fails the TL-UL downsize point; on TL-UH the two are
-the same. Beat counters one bit
-narrower than `MaxSize` needs fail `tb_tl_err_slv` and `tb_tl_to_mem`, and treating TL-UH links as
-single-beat fails every module with burst logic. A random master that ignores `MaxSize` fails the
-TL-UL points through the checkers, and a checker that bounds the size by `SizeWidth` instead fails
-`tb_tl_assert`. A checker that ignores `Cfg.Atomics` or `Cfg.AtomicSize` fails `tb_tl_assert`, and a `tl_hint_term`
-whose wires drop the response fails `tb_tl_uh_to_ul`. Dropping the single-beat tie-offs changes no behaviour, only area, which `just syn`
-measures. `tb_example_soc`: sending the disabled peripheral's range to a peripheral fails the
+check, and flipping a data bit fails the scoreboard. `tb_tl_err_slv`: clearing `denied` or
+`corrupt`, or sending the wrong number of A or D beats, fails a check or times out.
+`tb_tl_scoreboard`: matching responses to the oldest request instead of by source fails every seed.
+`tb_tl_demux`: dropping the A or D burst lock fails the checkers and the scoreboard, and taking
+`a_ready` from the wrong port deadlocks into the timeout. `tb_tl_mux`: dropping the A burst lock or
+the port bits in the source, routing D by the wrong source bits, or taking `d_ready` from the wrong
+port each fails. The last one needs `MaxDStall`: masters that always take D hide it. `tb_tl_xbar`:
+ignoring the default port, not routing unmapped requests to the error slave, or miswiring the links
+between demuxes and muxes each fails. `tb_tl_to_mem`: dropping the beat offset from the address, the
+credit limit, the reads per Get beat, or the descriptor FIFO's full check each fails.
+`tb_tl_source_remap`: not stalling when all IDs are taken, not holding the ID during an A burst,
+freeing it on the first D beat, freeing it before taking it in the same cycle, reading the table for
+a response that arrives with its request, or ignoring the ID when reading the table each fails.
+`tb_tl_fifo`: wires on D, one entry too many on A, or a D FIFO that drops beats each fails.
+`tb_tl_cdc`: clocking either side of a FIFO from the wrong domain, or a D FIFO that drops beats,
+each fails. `tb_tl_isolate`: isolating without waiting for messages in flight, an A burst or a D
+burst, a counter too narrow for one message per source, counting every A beat, cutting an A burst,
+letting new messages through or taking them while a change is pending, not zeroing the manager port,
+passing its response through while isolated, leaving reset not isolated, or (`Terminate`) not
+sending requests to the error slave each fails. `tb_tl_fragmenter`: not waiting for the previous
+fragment or for earlier requests, a missing address offset, not restoring the response size, not
+merging acks, dropping an earlier fragment's denial, a Get's `denied` changing mid-burst, treating D
+as the split message's before its first fragment may go, or forwarding or not marking corrupt an
+oversized atomic, a Get's later fragments passing their own `sink`, or an oversized atomic's
+response going on past its last beat each fails. `tb_tl_atomics`: a wrong ALU operation, an unsigned
+compare for MIN, no sign-bit flip, the ALU always on the first slice of the word (only the narrow
+points), returning the new value, skipping the Put, writing after a denied Get, a denied response
+without `corrupt`, forwarding Intent, not waiting for earlier requests before an atomic, sending an
+oversized atomic to the slave, not taking all its beats, or counting requests in flight by beat each
+fails. `tb_tl_downsizer`: not copying a narrow D beat into every slice, a missing address offset or
+beat step in the A slice, taking later slices from the master instead of the register, splitting
+beats without data, taking the master's A beat or sending a D beat before the last slice, not
+gathering D beats, or dropping the corrupt of an earlier narrow beat each fails. Loading the
+register on every slice fails only `Ratio = 4`, since with two slices the register is never read
+again. `tb_tl_upsizer`: a missing address offset or beat step in the A slice, gathered mask bits
+outside the message, a Get's mask gathered instead of computed, dropping the corrupt of an earlier
+narrow beat, sending the wide A beat before the last narrow one, not gathering A beats, never
+writing the offset table, no bypass for a response in the cycle of its request, taking later D
+slices or their offset from the slave instead of the register, a missing beat step in the D slice,
+or taking the slave's D beat on every slice each fails. All but the address offset, the table and
+the bypass fail only on TL-UH, since on TL-UL every message is one beat on both sides.
+`tb_tl_width_conv`: taking the upsizer's config for a downsize fails the TL-UL downsize point; on
+TL-UH the two are the same. Beat counters one bit narrower than `MaxSize` needs fail `tb_tl_err_slv`
+and `tb_tl_to_mem`, and treating TL-UH links as single-beat fails every module with burst logic. A
+random master that ignores `MaxSize` fails the TL-UL points through the checkers, and a checker that
+bounds the size by `SizeWidth` instead fails `tb_tl_assert`. A checker that ignores `Cfg.Atomics` or
+`Cfg.AtomicSize` fails `tb_tl_assert`, and a `tl_hint_term` whose wires drop the response fails
+`tb_tl_uh_to_ul`. Dropping the single-beat tie-offs changes no behaviour, only area, which `just
+syn` measures. `tb_example_soc`: sending the disabled peripheral's range to a peripheral fails the
 scoreboard, clocking the peripheral crossbar or the DMA's width converter from the system clock
 fails a bound checker, and a scratchpad link that allows 32-byte messages stops elaboration at
 `TL_ASSERT_FITS`.
@@ -320,8 +322,6 @@ fails a bound checker, and a scratchpad link that allows 32-byte messages stops 
 - Functional coverage, e.g. counters in the monitor.
 - X checks: run with `--x-assign unique --x-initial unique`.
 - Formal harnesses for the other modules.
-- `tb_tl_fragmenter` has no slave that answers fragments with different sinks and no master that
-  stalls a large atomic's A beats: only `fv_tl_fragmenter` covers those.
 - `fv_tl_atomics` does not prove the order at the slave, which `tl_atomics_order_chk` checks in
   `tb_tl_atomics`: no write to an atomic's bytes between its Get and its Put.
 - `tb_tl_assert` has no phase for `d_size_corresponds`: a checker without it still passes.

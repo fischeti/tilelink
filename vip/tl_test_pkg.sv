@@ -259,7 +259,8 @@ package tl_test_pkg;
     // No two requests in flight touch the same bytes. Responses from different sources are not
     // ordered, so a scoreboard can only predict reads that no in-flight write overlaps.
     parameter bit          NoAddrOverlap = 0,
-    parameter int unsigned MaxDStall     = 0 // max random cycles with `d_ready` low before each D beat
+    parameter int unsigned MaxDStall     = 0, // max random cycles with `d_ready` low before each D beat
+    parameter int unsigned MaxAStall     = 0 // max random cycles with `a_valid` low inside a burst
   );
     `TL_TYPEDEF_FIELDS_ANON_T(Cfg)
 
@@ -384,6 +385,8 @@ package tl_test_pkg;
                      (CorruptPct > 0) &&
                      ($urandom_range(1, 100) <= CorruptPct);
         bb.data    = b.data + i; // only data and `corrupt` change between beats
+        // No roll at 0, so tests keep their random streams.
+        if ((i > 0) && (MaxAStall > 0)) repeat ($urandom_range(0, MaxAStall)) drv.cycle_end();
         drv.send_a(bb);
       end
     endtask
@@ -465,7 +468,8 @@ package tl_test_pkg;
     parameter int unsigned CorruptPct     = 0,  // % of other data beats with `corrupt` set
     parameter int unsigned MaxStall       = 3,  // max random stall, in cycles
     parameter int unsigned MaxOutstanding = 1,  // max unanswered requests
-    parameter bit          OutOfOrder     = 0   // answer requests in random order
+    parameter bit          OutOfOrder     = 0,  // answer requests in random order
+    parameter bit          RandSink       = 0   // answer each request with a random `sink`
   );
 
     typedef tl_a_beat #(.Cfg(Cfg)) a_beat_t;
@@ -506,6 +510,7 @@ package tl_test_pkg;
         d_opcode_e   dop;
         int unsigned d_nb, idx;
         logic        deny;
+        logic [Cfg.SlvWidth-1:0] sink;
 
         wait (pend_q.size() > 0);
         idx = OutOfOrder ? $urandom_range(0, pend_q.size() - 1) : 0;
@@ -515,6 +520,8 @@ package tl_test_pkg;
         dop  = a_to_d_opcode(ab.opcode);
         d_nb = tl_num_beats(d_opcode_has_data(dop), int'(ab.size), Cfg.DataWidth);
         deny = ($urandom_range(1, 100) <= DeniedPct); // same for every beat of the burst
+        // No roll without `RandSink`, so tests keep their random streams.
+        sink = RandSink ? (Cfg.SlvWidth)'($urandom) : '0;
 
         repeat ($urandom_range(0, MaxStall)) drv.cycle_end(); // random latency
         for (int unsigned i = 0; i < d_nb; i++) begin
@@ -523,7 +530,7 @@ package tl_test_pkg;
           db.param   = '0;
           db.size    = ab.size;
           db.source  = ab.source;
-          db.sink    = '0;
+          db.sink    = sink;
           db.denied  = deny;
           // Denied data must be corrupt. No roll at 0%, so other tests keep their random streams.
           db.corrupt = d_opcode_has_data(dop) &&

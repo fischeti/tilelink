@@ -6,9 +6,10 @@
 //   * Memory: a random master (4 in flight) on an out-of-order `tl_sim_mem`, with a scoreboard:
 //     data correct, checkers silent on both sides, every message split into the right number of
 //     fragments. A 32-byte Get and Put each become `2**(5 - MaxSize)` fragments and one response.
-//   * Denials: a random master on a `tl_rand_slave` that denies 20% of responses, out of order:
-//     checkers silent, and a Get with a later fragment denied marks those beats corrupt. Every
-//     opcode, so large atomics are denied here while the master stalls D.
+//   * Denials: a random master on a `tl_rand_slave` that denies 20% of responses, out of order,
+//     each from a random sink: checkers silent, and a Get with a later fragment denied marks those
+//     beats corrupt. Every opcode, so large atomics are denied here while the master stalls D, and
+//     also A between beats. A Get's fragments answered from different sinks go back as one burst.
 //   * Same-cycle responses: a random master on `tl_comb_slave`, which answers on the first A beat
 //     and acks a Put before its last beat: checkers silent. A 32-byte Intent gets one HintAck, and
 //     a 32-byte atomic is denied without reaching the slave.
@@ -172,20 +173,40 @@ module tb_tl_fragmenter;
   // Denials: a response is denied or has corrupt beats exactly if one of its fragments was denied
   // (the slave sets `corrupt` only with `denied`) or it is an atomic above `MaxSize`, and Gets with
   // only a later fragment denied.
+  // Also counted: Gets answered from more than one sink, and large atomics answered before their
+  // last A beat.
   // Same-cycle: Put acks taken before the Put's last A beat.
-  int unsigned n_partial, n_deny_bad, n_early;
+  int unsigned n_partial, n_deny_bad, n_early, n_sinks, n_atomic_early;
   int unsigned r_left, r_corrupt;
-  bit          r_deny[2**Cfg.MstWidth]; // a fragment of this source's request was denied
+  bit          r_deny[2**Cfg.MstWidth];  // a fragment of this source's request was denied
+  bit          r_seen[2**Cfg.MstWidth];  // a D beat of this source's request came from the slave
+  bit          r_mixed[2**Cfg.MstWidth]; // ... and its beats came from different sinks
+  logic [MstCfg.SlvWidth-1:0] r_sink[2**Cfg.MstWidth]; // the sink of its first beat
+  int unsigned a1_left;   // A beats left of the denials master's message
+  tl_source_t  a1_src;    // ... its source
+  bit          a1_atomic; // ... and it is a large atomic
   int unsigned c_left;
   initial forever @(posedge clk) begin
     if (rst_n) begin
-      if (dn_rsp[1].d_valid &&
-          dn_req[1].d_ready &&
-          dn_rsp[1].d.denied) r_deny[dn_rsp[1].d.source] = 1'b1;
-      if (up_req[1].a_valid &&
-          up_rsp[1].a_ready &&
-          a_opcode_is_atomic(up_req[1].a.opcode) &&
-          (int'(up_req[1].a.size) > MaxSize)) r_deny[up_req[1].a.source] = 1'b1;
+      if (dn_rsp[1].d_valid && dn_req[1].d_ready) begin
+        automatic tl_source_t s = dn_rsp[1].d.source;
+        if (dn_rsp[1].d.denied) r_deny[s] = 1'b1;
+        if (r_seen[s] && (dn_rsp[1].d.sink != r_sink[s])) r_mixed[s] = 1'b1;
+        if (!r_seen[s]) r_sink[s] = dn_rsp[1].d.sink;
+        r_seen[s] = 1'b1;
+      end
+      // A first, so `a1_left` is the beats left after this cycle's.
+      if (up_req[1].a_valid && up_rsp[1].a_ready) begin
+        if (a1_left == 0) begin
+          a1_left   = tl_num_beats(a_opcode_has_data(up_req[1].a.opcode), int'(up_req[1].a.size),
+                                   Cfg.DataWidth);
+          a1_src    = up_req[1].a.source;
+          a1_atomic = a_opcode_is_atomic(up_req[1].a.opcode) && (int'(up_req[1].a.size) > MaxSize);
+          // On the first beat only: the response may end before the last.
+          if (a1_atomic) r_deny[a1_src] = 1'b1;
+        end
+        a1_left--;
+      end
       if (up_rsp[1].d_valid && up_req[1].d_ready) begin
         if (r_left == 0) r_left = tl_num_beats(d_opcode_has_data(up_rsp[1].d.opcode),
                                                int'(up_rsp[1].d.size), Cfg.DataWidth);
@@ -196,7 +217,11 @@ module tb_tl_fragmenter;
           if ((up_rsp[1].d.opcode == AccessAckData) &&
               !up_rsp[1].d.denied &&
               (r_corrupt > 0)) n_partial++;
-          r_deny[up_rsp[1].d.source] = 1'b0;
+          if ((up_rsp[1].d.opcode == AccessAckData) && r_mixed[up_rsp[1].d.source]) n_sinks++;
+          if (a1_atomic && (a1_left > 0) && (up_rsp[1].d.source == a1_src)) n_atomic_early++;
+          r_deny[up_rsp[1].d.source]  = 1'b0;
+          r_seen[up_rsp[1].d.source]  = 1'b0;
+          r_mixed[up_rsp[1].d.source] = 1'b0;
           r_corrupt = 0;
         end
       end
@@ -248,11 +273,12 @@ module tb_tl_fragmenter;
                            .MaxDStall(2)) mem_mst_t;
   typedef tl_rand_master #(.Cfg(Cfg), .TA(TA), .TT(TT), .MemOpsOnly(1'b1), .MaxBurstBeats(8),
                            .MaxOutstanding(4), .MaxDStall(2)) mst_t;
-  // Every opcode: atomics above `MaxSize` are denied here while the master stalls D.
+  // Every opcode: atomics above `MaxSize` are denied here while the master stalls D, and A
+  // between beats, so the response may end before the request does.
   typedef tl_rand_master #(.Cfg(Cfg), .TA(TA), .TT(TT), .MaxBurstBeats(8), .MaxOutstanding(4),
-                           .MaxDStall(2)) deny_mst_t;
+                           .MaxDStall(2), .MaxAStall(3)) deny_mst_t;
   typedef tl_rand_slave #(.Cfg(MstCfg), .TA(TA), .TT(TT), .DeniedPct(20), .MaxOutstanding(4),
-                          .OutOfOrder(1'b1)) slave_t;
+                          .OutOfOrder(1'b1), .RandSink(1'b1)) slave_t;
   typedef tl_monitor #(.Cfg(Cfg), .TA(TA), .TT(TT)) monitor_t;
   typedef tl_scoreboard #(.Cfg(Cfg)) scoreboard_t;
 
@@ -343,6 +369,9 @@ module tb_tl_fragmenter;
     assert ((MaxSize == 5) || (n_partial > 0))
       else $error("no Get with only a later fragment denied");
     assert ((MaxSize == 2) || (n_early > 0)) else $error("no Put acked before its last A beat");
+    assert ((MaxSize == 5) || (n_sinks > 0)) else $error("no Get answered from different sinks");
+    assert ((MaxSize == 5) || (n_atomic_early > 0))
+      else $error("no large atomic answered before its last A beat");
 
     // One 32-byte message of each kind on a quiet bus.
     mem_mst.max_d_stall = 0;
