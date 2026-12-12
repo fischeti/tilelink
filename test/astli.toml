@@ -9,6 +9,8 @@ name = "tilelink-test"
 tilelink = { path = "..", features = ["checks", "vip"] }
 # `chl_tb_clk_rst`.
 chlotzli = { git = "https://github.com/fischeti/chlotzli.git", version = "0.1.1", features = ["vip"] }
+# PULP's AXI types, to check that tilelink's have the same layout.
+axi = { git = "https://github.com/pulp-platform/axi.git", version = "0.39.10" }
 # `example_soc`, for tb_example_soc.
 tilelink-examples = { path = "../examples" }
 

@@ -208,8 +208,8 @@ fails elaboration. The upsizer's config for a downsizer is the same config.
 
 ```
 astli.toml         package, `assert`, `checks` and `vip` features, build profiles; the workspace root
-include/tilelink/  typedef.svh, assign.svh, assertions.svh
-rtl/               tl_pkg.sv, tl_cut.sv, tl_err_slv.sv, tl_demux.sv, tl_mux.sv, tl_xbar.sv,
+include/tilelink/  typedef.svh, assign.svh, assertions.svh, axi_typedef.svh
+rtl/               tl_pkg.sv, tl_axi_pkg.sv, tl_cut.sv, tl_err_slv.sv, tl_demux.sv, tl_mux.sv, tl_xbar.sv,
                    tl_to_mem.sv, tl_source_remap.sv, tl_fifo.sv, tl_cdc.sv, tl_isolate.sv, tl_fragmenter.sv,
                    tl_atomics.sv, tl_hint_term.sv, tl_uh_to_ul.sv, tl_downsizer.sv, tl_upsizer.sv, tl_width_conv.sv,
                    tl_burst_lock.sv (burst tracking for the demux and mux)
@@ -284,6 +284,7 @@ runs into `[test] timeout` in `test/astli.toml`. To let error phases run,
 | `tb_tl_downsizer` | `tl_downsizer` from 16 bytes to 8 and 4, on TL-UH with bursts up to 64 bytes and on TL-UL (one point each). Through `tl_atomics` into an out-of-order memory with a scoreboard: data, byte lanes and atomics' old values correct, atomics larger than the narrow bus denied. On a slave that denies 20% of responses and marks 10% of other data beats corrupt: a wide D beat is corrupt exactly if one of its narrow beats is. On it and on `tl_comb_slave`: checkers silent. On every path each message is the same on both sides, and every beat is split or gathered into the right number. Directed: the largest Put and Get move one narrow beat per cycle |
 | `tb_tl_upsizer` | `tl_upsizer` from 4 bytes to 8 and 16, on TL-UH with bursts up to 64 bytes and on TL-UL (one point each). Into an out-of-order memory (TL-UH: through `tl_atomics`) with a scoreboard: data, byte lanes and atomics' old values correct, narrow bursts of atomics included, atomics larger than the wide bus denied. With 10% of A data beats corrupt, on a slave that denies 20% of responses and marks 10% of other data beats corrupt: a wide A beat is corrupt exactly if one of its narrow beats is, and a narrow D beat exactly if its wide beat is. On `tl_comb_slave`: each narrow D beat is the right slice of the wide one, also for a response in the cycle of its request. On every path each message is the same on both sides, and every beat is gathered or split into the right number. Directed: the largest Put and Get move one narrow beat per cycle |
 | `tb_tl_width_conv` | `tl_width_conv` from 8 bytes to 2, 8 and 32, on TL-UH with bursts up to 32 bytes and on TL-UL (one point each), on an out-of-order memory with a scoreboard: data correct, checkers silent, every message the number of beats its size takes on the manager port's bus |
+| `tb_tl_axi_typedef` | The AXI structs of `tilelink/axi_typedef.svh`, named and anonymous, on 1-, 8- and 128-byte buses with 1- and 6-bit IDs (one point each): the widths and every field match `pulp-platform/axi`'s |
 | `tb_example_soc` | `example_soc`, every module in three clock domains. Two CPUs, a DMA on its own clock and an accelerator send 1000 random requests each, with every opcode their links allow, into `mem_model` behind `tl_to_mem`, a scratchpad, and two peripherals on their own clock, all out-of-order `tl_sim_mem`s but the first. Scoreboards clean, with denied responses exactly for the disabled peripheral, the holes, and atomics larger than the peripherals' bus; `tl_uh_to_ul` answers every Intent in the peripheral window. Every master reaches every region, and the bound checkers on every link inside stay silent |
 
 These were checked by breaking the DUT or the VIP. `tb_tl_cut`: bypassing the cuts fails the latency
@@ -338,7 +339,7 @@ bounds the size by `SizeWidth` instead fails `tb_tl_assert`. A checker that igno
 syn` measures. `tb_example_soc`: sending the disabled peripheral's range to a peripheral fails the
 scoreboard, clocking the peripheral crossbar or the DMA's width converter from the system clock
 fails a bound checker, and a scratchpad link that allows 32-byte messages stops elaboration at
-`TL_ASSERT_FITS`.
+`TL_ASSERT_FITS`. `tb_tl_axi_typedef`: swapping two AW fields of the same width fails.
 
 ## Open items
 

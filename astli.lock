@@ -2,7 +2,34 @@
 version = 1
 
 [[package]]
+name = "axi"
+source = "https://github.com/pulp-platform/axi.git"
+commit = "42ca270ebd8bbbc1c64ddc0ca712e722eb9e3f06"
+version = "0.39.11"
+dependencies = ["common_cells", "common_verification", "tech_cells_generic"]
+
+[[package]]
 name = "chlotzli"
 source = "https://github.com/fischeti/chlotzli.git"
 commit = "55fc422a93e90ef1c9f98543b0c2dc2abdafd542"
 version = "0.1.1"
+
+[[package]]
+name = "common_cells"
+source = "https://github.com/pulp-platform/common_cells.git"
+commit = "1281545696eb3fcba50ec5b4275993476a3c710e"
+version = "1.40.0"
+dependencies = ["common_verification", "tech_cells_generic"]
+
+[[package]]
+name = "common_verification"
+source = "https://github.com/pulp-platform/common_verification.git"
+commit = "fb1885f48ea46164a10568aeff51884389f67ae3"
+version = "0.2.5"
+
+[[package]]
+name = "tech_cells_generic"
+source = "https://github.com/pulp-platform/tech_cells_generic.git"
+commit = "3a3de73632a06826b1bd9c65a0a2e92b32016845"
+version = "0.2.14"
+dependencies = ["common_verification"]

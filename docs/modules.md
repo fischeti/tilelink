@@ -53,6 +53,7 @@ Verification status lives in [verification.md](verification.md).
 | Module | What it does |
 |---|---|
 | `tl_pkg` | Config struct and constructors, opcodes, beat and config helpers |
+| `tl_axi_pkg` | AXI4 config struct (`axi_cfg`) and the burst and response encodings, for the AXI bridges. The structs of `tilelink/axi_typedef.svh` have the layout of `pulp-platform/axi`'s |
 | `tl_cut` | `NumCuts` register stages per channel; 0 is wires |
 | `tl_err_slv` | Denies every request |
 | `tl_burst_lock` | Tracks a burst on one channel and holds a select for it |

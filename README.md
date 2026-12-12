@@ -183,7 +183,10 @@ memory, a scratchpad, and TL-UL peripherals in a slow clock domain. See
 See [docs/modules.md](docs/modules.md) for details on each module and how its output config is
 derived from `Cfg`. Type and assignment macros live in `include/tilelink/`: `` `TL_REQ_T(Cfg) ``
 and `` `TL_RSP_T(Cfg) `` define the request/response structs, and `` `TL_TYPEDEF_ALL(prefix, Cfg) ``
-generates named typedefs for the structs and their channel fields.
+generates named typedefs for the structs and their channel fields. For the AXI side of the
+bridges, `tilelink/axi_typedef.svh` does the same from a `tl_axi_pkg::axi_cfg_t`
+(`` `TL_AXI_REQ_T(Cfg) ``, `` `TL_AXI_TYPEDEF_ALL(prefix, Cfg) ``); its structs have the layout of
+`pulp-platform/axi`'s, so they connect without a cast.
 
 ## Integration
 
