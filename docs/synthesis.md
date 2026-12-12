@@ -65,6 +65,8 @@ numbers by up to about 20%, so only larger differences say something about the R
 | uh_to_ul | 398.4 | 6.83 | 270 | 1281 | 1152 | 1122 | 920 |
 | to_mem | 594.0 | 10.19 | 592 | 1047 | 674 | 683 | 495 |
 | to_mem.MaxSize=3.Atomics=0.Hints=0 | 270.4 | 4.64 | 380 | 392 | 275 | 249 | 76 |
+| to_axi | 301.6 | 5.17 | 342 | 534 | 487 | 468 | 404 |
+| to_axi.MaxSize=3.Atomics=0.Hints=0.AtomicSize=0 | 262.0 | 4.49 | 307 | 503 | 456 | 432 | 385 |
 | downsizer.MstDataWidth=4 | 144.6 | 2.48 | 185 | 229 | 209 | 226 | 178 |
 | upsizer.MstDataWidth=16 | 261.9 | 4.49 | 307 | 278 | 259 | 345 | 332 |
 | width_conv.MstDataWidth=4 | 144.6 | 2.48 | 185 | 229 | 209 | 226 | 178 |

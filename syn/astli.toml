@@ -108,6 +108,13 @@ params = { DataWidth = 64, MaxSize = 6, AtomicSize = 3 }
 top = "syn_tl_to_mem"
 params = { MaxSize = 3, Atomics = 0, Hints = 0 }
 
+[top.syn_tl_to_axi]
+
+# A TL-UL link.
+[top.syn_tl_to_axi_ul]
+top = "syn_tl_to_axi"
+params = { MaxSize = 3, Atomics = 0, Hints = 0, AtomicSize = 0 }
+
 [top.syn_tl_downsizer]
 params = { MstDataWidth = 4 }
 

@@ -20,7 +20,8 @@ verification before changing either.
 
 - `Cfg` is the link on a module's subordinate port. Anything else is its own parameter.
 - A module whose manager link differs has a `localparam MstCfg`, and `tl_pkg` has a matching
-  `tl_<module>_cfg(cfg, ...)` for the parent. Both must give the same value.
+  `tl_<module>_cfg(cfg, ...)` for the parent. Both must give the same value. An AXI link is a
+  `tl_axi_pkg::axi_cfg_t`, and its config function is in `tl_axi_pkg`.
 - The contract fields (`MaxSize`, `Atomics`, `AtomicSize`, `Hints`) never change types or behaviour. Use them
   only for static assertions and to leave logic out.
 - A module with nothing to do on its link is wires (`gen_wires`), not an elaboration error.

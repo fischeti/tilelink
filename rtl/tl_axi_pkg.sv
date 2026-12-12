@@ -34,6 +34,27 @@ package tl_axi_pkg;
     RespDecErr = 2'b11
   } axi_resp_e;
 
+  /// `AWATOP[5:4]`: the kind of atomic. Bit 3 is the endianness, 0 for little; bits 2:0 the
+  /// operation, `axi_atop_op_e` for a load or store, 0 for AtomicSwap and 1 for AtomicCompare.
+  typedef enum logic [1:0] {
+    AtopNone    = 2'b00,
+    AtopStore   = 2'b01,
+    AtopLoad    = 2'b10,
+    AtopSwapCmp = 2'b11
+  } axi_atop_kind_e;
+
+  /// `AWATOP[2:0]` of AtomicLoad and AtomicStore.
+  typedef enum logic [2:0] {
+    AtopAdd  = 3'b000,
+    AtopClr  = 3'b001,
+    AtopEor  = 3'b010,
+    AtopSet  = 3'b011,
+    AtopSMax = 3'b100,
+    AtopSMin = 3'b101,
+    AtopUMax = 3'b110,
+    AtopUMin = 3'b111
+  } axi_atop_op_e;
+
   /// AXI4 config. ID and user fields are at least one bit wide.
   function automatic axi_cfg_t axi_cfg(
     input int unsigned data_width,
@@ -62,5 +83,12 @@ package tl_axi_pkg;
 
   /// Default config, so modules elaborate standalone (e.g. in a language server). Always override it.
   localparam axi_cfg_t AxiDefaultCfg = axi_cfg(.data_width(8));
+
+  /// Config of the manager port of a `tl_to_axi`: the same data and address widths, an ID one bit
+  /// wider than the source.
+  function automatic axi_cfg_t tl_to_axi_cfg(input tl_pkg::tl_cfg_t cfg);
+    return axi_cfg(.data_width(cfg.DataWidth), .addr_width(cfg.AddrWidth),
+                   .id_width(cfg.MstWidth + 1));
+  endfunction
 
 endpackage

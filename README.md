@@ -179,6 +179,7 @@ memory, a scratchpad, and TL-UL peripherals in a slow clock domain. See
 | Width conversion | `tl_downsizer`, `tl_upsizer`, `tl_width_conv` |
 | Protocol adapters | `tl_fragmenter`, `tl_atomics`, `tl_hint_term`, `tl_uh_to_ul` |
 | Endpoints | `tl_to_mem`, `tl_err_slv` |
+| Bridges | `tl_to_axi` |
 
 See [docs/modules.md](docs/modules.md) for details on each module and how its output config is
 derived from `Cfg`. Type and assignment macros live in `include/tilelink/`: `` `TL_REQ_T(Cfg) ``

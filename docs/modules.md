@@ -45,6 +45,7 @@ In simulation, the bound `tl_assert` checks that each link keeps to its config.
 | Other shape | `tl_mux`, `tl_xbar`, `tl_source_remap` (`MstWidth`); `tl_downsizer`, `tl_upsizer`, `tl_width_conv` (`DataWidth`) |
 | Other contract | `tl_fragmenter` (`MaxSize`), `tl_atomics`, `tl_hint_term`, `tl_uh_to_ul` |
 | None | `tl_err_slv`, `tl_to_mem`: they take every link |
+| AXI4 (`tl_axi_pkg::axi_cfg_t`) | `tl_to_axi`: `tl_axi_pkg::tl_to_axi_cfg(Cfg)` |
 
 Verification status lives in [verification.md](verification.md).
 
@@ -71,6 +72,7 @@ Verification status lives in [verification.md](verification.md).
 | `tl_uh_to_ul` | TL-UH to TL-UL: `tl_hint_term`, `tl_fragmenter` to one beat, then `tl_atomics`. Manager port config `tl_uh_to_ul_cfg(Cfg)`. A stage with nothing to do is wires. Like `tl_hint_term`, it answers Intents for every address |
 | `tl_downsizer` | To a narrower data bus, at full rate: splits wide A beats into narrow ones and gathers narrow D beats. Messages stay the same; one larger than the narrow bus becomes a burst, so the manager port (`tl_downsizer_cfg(Cfg, MstDataWidth)`) has bursts. Add `tl_uh_to_ul` for a TL-UL slave |
 | `tl_upsizer` | To a wider data bus, at full rate: gathers narrow A beats into wide ones and splits wide D beats. Messages stay the same; a table of each source's slice offset picks the D lanes. Manager port config `tl_upsizer_cfg(Cfg, MstDataWidth)`: `MaxSize` at least the wide bus word |
+| `tl_to_axi` | To an AXI4 slave: Get to AR, Put to AW and W, atomics to one AtomicLoad or AtomicSwap at a time, Intents answered by a `tl_hint_term`. All reads share one ID, so they come back in order and never interleave; a FIFO of sources answers them. Writes and atomics use the source as the ID, with one more bit. An error response denies the message. The request is held once taken, so the AXI channels keep valid until ready, without latency. Messages of at most 4 KiB and 256 beats, atomics of at most 8 bytes in one beat |
 | `tl_width_conv` | `tl_downsizer`, `tl_upsizer` or wires, picked by the two widths. Manager port config `tl_width_conv_cfg(Cfg, MstDataWidth)` |
 
 ## Planned
@@ -78,6 +80,4 @@ Verification status lives in [verification.md](verification.md).
 ### Endpoints and bridges
 
 - **`tl_to_reg`**: TL-UL to a simple register interface.
-- **`tl_to_axi`**: TL-UH master port to AXI4: source to ID, Get to AR, Put to AW/W, atomics to
-  ATOPs.
 - **`axi_to_tl`**: AXI4 to TL-UH, the reverse.
