@@ -146,6 +146,7 @@ elaborate the binds.
 | `fv_tl_upsizer` | 2 to 4 and 1 to 4 bytes (`Ratio` 2 and 4) and 2 to 8 on TL-UH with narrow bursts up to 4 beats, 2 to 4 on TL-UL, and 2 to 2 as wires: protocol on both ports, the wide one's with `MstCfg`. A: the wide beat goes out with the last of its narrow beats, with their control fields, corrupt if any was, and each narrow beat's data and mask in its slice from the address's byte offset, with no mask bit outside them; a message without data has its natural mask on the wide bus. D: each wide beat goes out as its narrow beats in order, one per active slice from the byte offset of the request's address, with the wide beat's fields and the slave's beat taken with the first. Covers: a narrow Put and Get burst, a message smaller than the narrow bus at a nonzero slice, a wide beat corrupt by an earlier narrow beat |
 | `fv_tl_to_mem` | `MaxOutstanding` 2 on a 1-byte TL-UH and TL-UL link, in three parts, each assuming the first: protocol on its port and on the link behind its `tl_atomics`, and memory requests held until granted, aligned, at most `MaxOutstanding` waiting for a response; reads at the word of their Get beat, with their data in that D beat; writes at the word of their Put beat, with its data and mask, and a Put acked only once all its writes are answered. On TL-UH, reads and writes are checked for 12 cycles. Covers: a Get and a Put burst, an Intent, an atomic, every credit in use |
 | `fv_tl_xbar` | 2x2 on TL-UH and TL-UL, 1x2, 2x1 and 3x3 on TL-UH, with three address regions and an unmapped one, and free default ports held after reset: protocol on every port, the manager ports' with `MstCfg`. An A beat is taken on a manager port only with its subordinate port's, unchanged but for the port index in its source, and only on the port its address or the default maps it to; one that maps to a port is taken there. A D beat taken on a manager port is taken in the same cycle on the port in its source, unchanged but for it; any other is denied. Covers: each subordinate port reaching each manager port, an unmapped request denied and one sent to the default port, two ports competing for one manager port |
+| `fv_tl_cdc` | Depths 2 and 4 on TL-UH, 3 sync stages, and TL-UL, with two free clocks (`multiclock on`), so every ratio and phase, and one reset for both domains. Proved without protocol checkers: on each channel beats leave unchanged and in order, none that did not come in, valid only with one to send, at most `Depth` held. Checked for 24 (TL-UH) and 32 (TL-UL) steps of the global clock, with `tl_assert` in each domain: protocol on both ports. Covers: each channel full, a burst on each |
 | `fv_tl_err_slv` | TL-UH and TL-UL: protocol on its port; every D beat denied with zero data; `d_valid` high exactly while a request is fully in and not yet answered, and `a_ready` exactly while not answering. Covers: a denied data burst, a Put burst answered, requests back to back |
 | `fv_tl_demux` | 2 and 3 ports on TL-UH, 3 on TL-UL: protocol on every port, with any select below `NumPorts` on a first A beat. A beats go to the port of the select, held from a burst's first beat, and take its `a_ready`; a D beat is taken from a port exactly when the subordinate port takes it, unchanged, from one port at a time; D is offered exactly while a port offers it, during a D burst only from its port. Covers: a select changed mid-burst, every port offering D, a D burst held while another port waits |
 | `fv_tl_mux` | 1, 2 and 3 ports on TL-UH, 3 on TL-UL, 2 sources per port: protocol on every port, the manager port's with `MstCfg`. An A beat is taken on the manager port exactly when on one subordinate port, unchanged but for the port index in the upper source bits; A is offered exactly while a port offers it, during an A burst only from its port. Each D beat goes to the port in its upper source bits, with them removed, and takes that port's `d_ready`. Covers: every port offering A, an A burst held while another port waits, a response to each port |
@@ -178,7 +179,8 @@ slice likewise only at `Ratio = 4`. `fv_tl_upsizer`: each breakage `tb_tl_upsize
 answered, full byte enables, and read data taken from the memory before the response FIFO. The
 credit limit and the descriptor FIFO's full check fail only on TL-UH: on TL-UL each guards the
 other. `fv_tl_xbar`: each breakage `tb_tl_xbar` lists fails, as do ignoring the rule's port and
-using the default port without its enable.
+using the default port without its enable. `fv_tl_cdc`: each breakage `tb_tl_cdc` lists fails,
+clocking each of the four FIFO sides from the wrong domain.
 
 ## Verilator notes
 
@@ -340,6 +342,7 @@ fails a bound checker, and a scratchpad link that allows 32-byte messages stops 
   `tb_tl_atomics`: no write to an atomic's bytes between its Get and its Put.
 - `fv_tl_to_mem` checks reads and writes on TL-UH for 12 cycles only: neither PDR nor rIC3 proves
   them within 20 minutes.
+- `fv_tl_cdc` checks the protocol for a bounded number of steps only; its proofs cover the channels.
 - `tb_tl_assert` has no phase for `d_size_corresponds`: a checker without it still passes.
 
 ## References
