@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.2.0](https://github.com/fischeti/tilelink/compare/v0.1.0...v0.2.0) (2026-12-13)
+
+
+### ⚠ BREAKING CHANGES
+
+* the `TL_ASSERT_NO_BIND` define is gone. Enable the `assert` feature instead of `checks` to get `tl_assert` without the binds.
+
+### Features
+
+* add `tl_isolate` to cut a slave off the bus, e.g. while it is reset or powered down ([066c6c2](https://github.com/fischeti/tilelink/commit/066c6c2fbc01c28286a6cf5fab90b94b2eab2ac3))
+* add an `assert` feature for `tl_assert` without the binds ([31e733b](https://github.com/fischeti/tilelink/commit/31e733b9e0f9cfcf677bb6bb1ac448b0022ef0ab))
+* add AXI4 config and struct macros, laid out like pulp-platform/axi's ([a80cd9b](https://github.com/fischeti/tilelink/commit/a80cd9b8b2a0106e02687919a8cb844782a01d64))
+* add tl_from_axi, a bridge from an AXI4 master to TileLink ([b5925d0](https://github.com/fischeti/tilelink/commit/b5925d05fef81ec3d8b7c5970e89a5e547380162))
+* add tl_to_axi, a bridge from TileLink to an AXI4 slave ([1c2e5eb](https://github.com/fischeti/tilelink/commit/1c2e5eb7a3fa3a3a784c5c0b8e8d8a1f01d4c4a0))
+* tl_assert can take one side's rules as assumptions, for formal proofs ([c8fe3ad](https://github.com/fischeti/tilelink/commit/c8fe3adcffaddb0626b18673c883d19a1a161d2e))
+* **vip:** add `MaxAStall` to `tl_rand_master` and `RandSink` to `tl_rand_slave` ([f538fc8](https://github.com/fischeti/tilelink/commit/f538fc8f0da30f3c511bb54a340019f6921cd0da))
+* **vip:** let `tl_rand_master` spread its window over several regions ([4d96821](https://github.com/fischeti/tilelink/commit/4d96821759f2bd2fb2333e3248dcae4ac16526e7))
+* **vip:** name the request in `tl_scoreboard` errors ([2801b80](https://github.com/fischeti/tilelink/commit/2801b8013edaf45b08b5820d484a43be9e57fe87))
+
+
+### Bug Fixes
+
+* `tl_fragmenter` keeps a split Get's response in one sink and ends a large atomic's response at its last beat ([158d8bb](https://github.com/fischeti/tilelink/commit/158d8bbf76e96ddbefef93bd32d1124ab1698dcd))
+* no Verilator UNOPTFLAT warning from `tl_mux` and `tl_atomics` before a same-cycle slave ([d548b90](https://github.com/fischeti/tilelink/commit/d548b9030c9237d5365a4d43955ae9003d31e762))
+* **syn:** time each clock's ports only by that clock ([7298d28](https://github.com/fischeti/tilelink/commit/7298d28bd6a079d17a375e89e77a96c03f5f0140))
+
 ## 0.1.0 (2026-11-29)
 
 
