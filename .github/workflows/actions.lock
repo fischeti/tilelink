@@ -16,7 +16,7 @@ workflows:
         - 'fischeti/astli-action@v0.8.1'
         - 'yosyshq/setup-oss-cad-suite@v4.1.0'
     '.github/workflows/release.yml':
-        - 'googleapis/release-please-action@v5.0.0'
+        - 'googleapis/release-please-action@v5.0.4'
 dependencies:
     'actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9':
         ref: 'v6.1.0'
@@ -47,9 +47,9 @@ dependencies:
         repo_id: 1433624769
         uses:
             - 'actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
-    'googleapis/release-please-action@v5.0.0':
-        ref: 'v5.0.0'
-        commit: 'sha1-45996ed1f6d02564a971a2fa1b5860e934307cf7'
+    'googleapis/release-please-action@v5.0.4':
+        ref: 'v5.0.4'
+        commit: 'sha1-27f1e904f8f8f51ba798e71484ab92895a74d0dc'
         owner_id: 16785467
         repo_id: 262236530
     'j178/prek-action@v3.1.2':
